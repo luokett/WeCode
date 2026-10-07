@@ -7,19 +7,19 @@ export const ZCODE_PREVIEW_IDENTITY_ENV = "ZCODE_PREVIEW_IDENTITY";
 
 const PRODUCTION_IDENTITY = Object.freeze({
   flavor: "production",
-  appId: "dev.zcode.app",
-  productName: "ZCode",
-  linuxExecutableName: "zcode",
-  linuxPackageName: "zcode",
+  appId: "dev.wecode.app",
+  productName: "WeCode",
+  linuxExecutableName: "wecode",
+  linuxPackageName: "wecode",
   cuaHelperInstallVariant: null,
 });
 
 const PREVIEW_IDENTITY = Object.freeze({
   flavor: "preview",
-  appId: "dev.zcode.app.preview",
-  productName: "ZCode Preview",
-  linuxExecutableName: "zcode-preview",
-  linuxPackageName: "zcode-preview",
+  appId: "dev.wecode.app.preview",
+  productName: "WeCode Preview",
+  linuxExecutableName: "wecode-preview",
+  linuxPackageName: "wecode-preview",
   cuaHelperInstallVariant: "preview",
 });
 

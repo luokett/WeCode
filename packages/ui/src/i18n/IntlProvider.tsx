@@ -18,11 +18,20 @@ import {
 } from "@/lib/browserEnvironment.js";
 import zhCN from "./locales/zh-CN.js";
 import enUS from "./locales/en-US.js";
+import { rebrandMessages } from "./rebrand.js";
+import { wecodeMessagesFor } from "./wecodeMessages.js";
 
-/** 语言 → 翻译消息映射 */
+/**
+ * 语言 → 翻译消息映射。
+ *
+ * 语言包保持官方原样，加载时：
+ *  1. rebrandMessages 做品牌替换（ZCode → WeCode）
+ *  2. 合并 WeCode 自有文案（见 wecodeMessages.ts）
+ * 这样官方更新语言包时不会产生冲突，新文案也会被自动替换。
+ */
 const MESSAGES: Record<Locale, Record<string, string>> = {
-  "zh-CN": zhCN,
-  "en-US": enUS,
+  "zh-CN": { ...rebrandMessages(zhCN), ...wecodeMessagesFor("zh-CN") },
+  "en-US": { ...rebrandMessages(enUS), ...wecodeMessagesFor("en-US") },
 };
 
 /** 简易 intl 工具：根据 id 查找翻译，支持 {key} 占位符替换 */

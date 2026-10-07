@@ -202,6 +202,10 @@ export default defineConfig(({ mode }) => {
       "import.meta.env.VITE_REWARDS_WEBVIEW_ORIGIN": JSON.stringify(
         env.VITE_REWARDS_WEBVIEW_ORIGIN ?? process.env.VITE_REWARDS_WEBVIEW_ORIGIN ?? "",
       ),
+      // 账户与充值面板（自建计费网关）的默认地址。
+      "import.meta.env.VITE_ZGATE_PANEL_ORIGIN": JSON.stringify(
+        env.VITE_ZGATE_PANEL_ORIGIN ?? process.env.VITE_ZGATE_PANEL_ORIGIN ?? "",
+      ),
       // E2E store bridge 只能由 WDIO 专用变量打开，避免把 ZCODE_ENV=test 产品环境误当成测试运行态。
       "import.meta.env.VITE_ZCODE_E2E_STORE_BRIDGE": JSON.stringify(
         e2eStoreBridgeEnabled ? "1" : "",

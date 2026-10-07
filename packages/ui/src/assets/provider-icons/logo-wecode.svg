@@ -1,0 +1,13 @@
+<svg width="18" height="18" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="256" height="256" rx="36" fill="url(#wecode_bg)" />
+  <path
+    d="M50 62 H82 L104 158 L128 96 L152 158 L174 62 H206 L172 194 H140 L128 158 L116 194 H84 Z"
+    fill="#FFFFFF"
+  />
+  <defs>
+    <linearGradient id="wecode_bg" x1="0" y1="0" x2="0" y2="256" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#151718" />
+      <stop offset="1" stop-color="#020202" />
+    </linearGradient>
+  </defs>
+</svg>
