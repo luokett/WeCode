@@ -1,0 +1,60 @@
+/**
+ * WeCode 计费网关账户服务（自有文件；移植官方更新时不要被覆盖）。
+ *
+ * 为什么放在 host 侧：网关（Cloudflare Worker）接口不带 CORS 头，渲染进程无法直连；
+ * 且用户 token 应加密存本地凭据库。渲染层只经 RPC 调用本服务。
+ */
+import type {
+  ZGateAccountOverview,
+  ZGateApiKey,
+  ZGateAuthMethods,
+  ZGateCreatedApiKey,
+  ZGateEmailLoginInput,
+  ZGateEmailRegisterInput,
+  ZGateRedeemResult,
+  ZGateResult,
+  ZGateSendCodeInput,
+  ZGateSession,
+} from "@zcode/shared";
+import { ServiceChannels } from "@zcode/shared";
+import { createServiceDescriptor } from "../descriptors.js";
+
+export interface IZGateService {
+  /** 查询网关当前开放的登录方式（决定面板渲染哪套表单） */
+  getAuthMethods(): Promise<ZGateResult<ZGateAuthMethods>>;
+
+  /** 发送邮箱验证码（注册第一步，需邀请码） */
+  sendRegisterCode(input: ZGateSendCodeInput): Promise<ZGateResult<{ sent: true }>>;
+
+  /** 邮箱注册（注册成功即登录，返回会话） */
+  registerByEmail(input: ZGateEmailRegisterInput): Promise<ZGateResult<ZGateSession>>;
+
+  /** 邮箱登录 */
+  loginByEmail(input: ZGateEmailLoginInput): Promise<ZGateResult<ZGateSession>>;
+
+  /** 当前登录状态（从本地凭据读取 token 后查远端；未登录返回 null） */
+  getAccountOverview(): Promise<ZGateResult<ZGateAccountOverview | null>>;
+
+  /** 兑换码充值 */
+  redeemCode(code: string): Promise<ZGateResult<ZGateRedeemResult>>;
+
+  /** 密钥列表 */
+  listApiKeys(): Promise<ZGateResult<ZGateApiKey[]>>;
+
+  /** 新建密钥（明文仅本次返回） */
+  createApiKey(name: string): Promise<ZGateResult<ZGateCreatedApiKey>>;
+
+  /** 吊销密钥 */
+  revokeApiKey(id: string): Promise<ZGateResult<{ ok: true }>>;
+
+  /** 退出登录（清本地 token） */
+  logout(): Promise<void>;
+
+  /** 读取当前面板网关地址（用户可覆盖） */
+  getPanelOrigin(): Promise<string>;
+
+  /** 设置面板网关地址 */
+  setPanelOrigin(origin: string): Promise<ZGateResult<{ origin: string }>>;
+}
+
+export const IZGateService = createServiceDescriptor<IZGateService>(ServiceChannels.ZGate);

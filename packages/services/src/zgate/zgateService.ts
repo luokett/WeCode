@@ -1,0 +1,269 @@
+/**
+ * WeCode 计费网关账户服务实现（自有文件；移植官方更新时不要被覆盖）。
+ *
+ * 网关是自建 Cloudflare Worker（默认 https://api.luonew.fun），接口不带 CORS 头，
+ * 因此请求在 host 侧发起：复用 host 的 apiClient（代理跟随设置页、有超时与错误分类），
+ * token 存本地加密凭据库（credentialService），渲染层不接触明文以外的凭据处理。
+ */
+import { ApiError, type ApiClient } from "@zcode/shared";
+import type {
+  ZGateAccountOverview,
+  ZGateApiKey,
+  ZGateAuthMethods,
+  ZGateCreatedApiKey,
+  ZGateEmailLoginInput,
+  ZGateEmailRegisterInput,
+  ZGateRedeemResult,
+  ZGateResult,
+  ZGateSendCodeInput,
+  ZGateSession,
+  ZGateUser,
+} from "@zcode/shared";
+import type { ICredentialService } from "../credential/credential.js";
+import { createServiceLogger } from "../logger/serviceLogger.js";
+import type { IZGateService } from "./zgate.js";
+
+const DEFAULT_PANEL_ORIGIN = "https://api.luonew.fun";
+/**
+ * 网关地址与 token 都存在本地加密凭据库（key-value 语义足够）。
+ * 刻意不放进官方 AppSettings：那是严格类型，加字段要改官方文件，徒增合并冲突面。
+ */
+const PANEL_ORIGIN_CREDENTIAL_KEY = "wecode:zgate:origin";
+const ZGATE_TOKEN_KEY = "wecode:zgate:token";
+const REQUEST_TIMEOUT_MS = 15_000;
+const log = createServiceLogger("zgate");
+
+interface ZGateServiceOptions {
+  apiClient: ApiClient;
+  credentialService: Pick<ICredentialService, "load" | "save" | "delete">;
+  defaultOrigin?: string;
+}
+
+/** 网关业务错误（携带 HTTP 状态，便于区分凭据失效） */
+class ZGateApiError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "ZGateApiError";
+  }
+}
+
+function normalizeOrigin(raw: string | undefined): string | null {
+  const trimmed = raw?.trim() ?? "";
+  if (!trimmed) return null;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function createZGateService(options: ZGateServiceOptions): IZGateService {
+  const fallbackOrigin = options.defaultOrigin ?? DEFAULT_PANEL_ORIGIN;
+
+  async function resolveOrigin(): Promise<string> {
+    // 优先级：用户设置的地址 > 默认地址。
+    try {
+      const stored = await options.credentialService.load(PANEL_ORIGIN_CREDENTIAL_KEY);
+      const configured = normalizeOrigin(stored ?? undefined);
+      if (configured) return configured;
+    } catch (error) {
+      log.warn(undefined, "读取网关地址失败，使用默认值", { error });
+    }
+    return normalizeOrigin(fallbackOrigin) ?? DEFAULT_PANEL_ORIGIN;
+  }
+
+  async function readToken(): Promise<string | null> {
+    const raw = await options.credentialService.load(ZGATE_TOKEN_KEY);
+    const token = raw?.trim() ?? "";
+    return token || null;
+  }
+
+  /** 发起网关请求；把网络/业务错误统一收敛成 ZGateResult */
+  async function call<T>(
+    path: string,
+    init: { method?: string; body?: unknown; token?: string | null } = {},
+  ): Promise<ZGateResult<T>> {
+    const origin = await resolveOrigin();
+    const url = `${origin}${path}`;
+    const token = init.token === undefined ? await readToken() : init.token;
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) headers.authorization = `Bearer ${token}`;
+
+    try {
+      const response = await options.apiClient.request(url, {
+        method: init.method ?? "GET",
+        headers,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      });
+      const text = await response.text();
+      let payload: unknown = null;
+      try {
+        payload = text ? JSON.parse(text) : null;
+      } catch {
+        payload = null;
+      }
+      if (!response.ok) {
+        const message =
+          (payload && typeof payload === "object" && "error" in payload
+            ? String((payload as { error: unknown }).error)
+            : "") || `HTTP ${response.status}`;
+        throw new ZGateApiError(message, response.status);
+      }
+      return { ok: true, data: payload as T };
+    } catch (error) {
+      const message =
+        error instanceof ApiError || error instanceof ZGateApiError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : String(error);
+      log.warn(undefined, "网关请求失败", { path, message });
+      return { ok: false, error: message };
+    }
+  }
+
+  return {
+    async getAuthMethods() {
+      const res = await call<{
+        email_enabled?: boolean;
+        invite_required?: boolean;
+        mail_configured?: boolean;
+      }>("/api/auth/methods", { token: null });
+      if (!res.ok) return res;
+      return {
+        ok: true,
+        data: {
+          email_enabled: res.data.email_enabled === true,
+          invite_required: res.data.invite_required === true,
+          mail_configured: res.data.mail_configured === true,
+        },
+      };
+    },
+
+    async sendRegisterCode(input: ZGateSendCodeInput) {
+      const res = await call<unknown>("/api/auth/email/send-code", {
+        method: "POST",
+        body: { email: input.email.trim().toLowerCase(), invite_code: input.inviteCode.trim() },
+        token: null,
+      });
+      return res.ok ? { ok: true, data: { sent: true } } : res;
+    },
+
+    async registerByEmail(input: ZGateEmailRegisterInput) {
+      const res = await call<{ token?: string; user?: ZGateUser }>("/api/auth/email/register", {
+        method: "POST",
+        body: {
+          email: input.email.trim().toLowerCase(),
+          password: input.password,
+          code: input.code.trim(),
+          invite_code: input.inviteCode.trim(),
+        },
+        token: null,
+      });
+      if (!res.ok) return res;
+      return persistSession(res.data);
+    },
+
+    async loginByEmail(input: ZGateEmailLoginInput) {
+      const res = await call<{ token?: string; user?: ZGateUser }>("/api/auth/email/login", {
+        method: "POST",
+        body: { email: input.email.trim().toLowerCase(), password: input.password },
+        token: null,
+      });
+      if (!res.ok) return res;
+      return persistSession(res.data);
+    },
+
+    async getAccountOverview() {
+      const token = await readToken();
+      if (!token) return { ok: true, data: null };
+      const res = await call<{ user?: ZGateUser; summary?: ZGateAccountOverview["summary"] }>(
+        "/api/user/me",
+      );
+      if (!res.ok) {
+        // 401/403 说明 token 已失效，清掉本地会话避免面板卡在伪登录态。
+        if (/401|403|未登录|token/i.test(res.error)) {
+          await options.credentialService.delete(ZGATE_TOKEN_KEY);
+          return { ok: true, data: null };
+        }
+        return res;
+      }
+      if (!res.data?.user) return { ok: true, data: null };
+      return {
+        ok: true,
+        data: {
+          user: res.data.user,
+          summary:
+            res.data.summary ?? { requests: 0, input_tokens: 0, output_tokens: 0, cost: 0 },
+        },
+      };
+    },
+
+    async redeemCode(code: string) {
+      return call<ZGateRedeemResult>("/api/user/redeem", {
+        method: "POST",
+        body: { code: code.trim() },
+      });
+    },
+
+    async listApiKeys() {
+      const res = await call<{ keys?: ZGateApiKey[] }>("/api/user/keys");
+      return res.ok ? { ok: true, data: res.data.keys ?? [] } : res;
+    },
+
+    async createApiKey(name: string) {
+      return call<ZGateCreatedApiKey>("/api/user/keys", {
+        method: "POST",
+        body: { name: name.trim() || "新密钥" },
+      });
+    },
+
+    async revokeApiKey(id: string) {
+      const res = await call<unknown>(`/api/user/keys/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      return res.ok ? { ok: true, data: { ok: true } } : res;
+    },
+
+    async logout() {
+      await options.credentialService.delete(ZGATE_TOKEN_KEY);
+    },
+
+    async getPanelOrigin() {
+      return resolveOrigin();
+    },
+
+    async setPanelOrigin(origin: string) {
+      const normalized = normalizeOrigin(origin);
+      if (!normalized) {
+        return { ok: false, error: "invalid-origin" };
+      }
+      try {
+        await options.credentialService.save(PANEL_ORIGIN_CREDENTIAL_KEY, normalized);
+      } catch (error) {
+        log.warn(undefined, "写入网关地址失败", { error });
+        return { ok: false, error: "save-failed" };
+      }
+      return { ok: true, data: { origin: normalized } };
+    },
+  };
+
+  /** 保存会话 token 并返回会话 */
+  async function persistSession(payload: {
+    token?: string;
+    user?: ZGateUser;
+  }): Promise<ZGateResult<ZGateSession>> {
+    const token = payload.token?.trim() ?? "";
+    if (!token || !payload.user) {
+      return { ok: false, error: "网关返回的会话无效" };
+    }
+    await options.credentialService.save(ZGATE_TOKEN_KEY, token);
+    return { ok: true, data: { token, user: payload.user } };
+  }
+}

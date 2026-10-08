@@ -1,229 +1,723 @@
 /**
- * 账户与充值分区。
+ * 账户与充值分区（WeCode 自有功能；移植官方更新时不要被覆盖）。
  *
- * 内嵌计费网关的用户面板（登录 / 余额 / 充值 / API Key）。
- * 面板本身是独立网页，这里用 Electron <webview> 承载，
- * 与 CodingPlanEmbeddedWebviewDialog 同一套机制。
+ * 原生 React 实现，替代早期的 webview 嵌入门户面板。
  *
- * 面板地址优先级：
- *   1. 用户设置里保存的地址（localStorage）
- *   2. 环境变量 VITE_ZGATE_PANEL_ORIGIN（构建期注入）
- *   3. 默认 http://127.0.0.1:8788
+ * 为什么改为原生：
+ * - webview 嵌网页与客户端风格不一致（用户反馈有违和感）
+ * - 网关接口不带 CORS 头，渲染层不能直连；改由 host 侧 IZGateService 转发，
+ *   这样代理跟随设置页、token 存本地加密凭据库
+ * - 原生后可在界面内直接展示余额/密钥，无需另开网页
+ *
+ * 网关是自建的 Cloudflare Worker（默认 https://api.luonew.fun），
+ * 线上启用的登录方式为「邮箱 + 邀请码 + 邮件验证码」。
  */
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ExternalLinkIcon, RefreshCwIcon } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  CheckIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  LogOutIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from "lucide-react";
+import type { ZGateAccountOverview, ZGateApiKey } from "@zcode/shared";
+import { Alert, AlertDescription } from "@/components/ui/alert.js";
+import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
-import { EmbeddedWebsiteHeader } from "@/components/EmbeddedWebsiteHeader.js";
-import { cn } from "@/components/lib/utils.js";
+import { Card, CardContent } from "@/components/ui/card.js";
+import { Input } from "@/components/ui/input.js";
+import { Label } from "@/components/ui/label.js";
+import { Spinner } from "@/components/ui/spinner.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { useAlertDialog } from "@/hooks/useAlertDialog.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
+import { useServices } from "@/hooks/useServices.js";
+import { logger } from "@/logger.js";
 
-const PANEL_ORIGIN_STORAGE_KEY = "zgate-panel-origin";
-const DEFAULT_PANEL_ORIGIN = "http://127.0.0.1:8788";
+type Mode = "login" | "register";
 
-interface ZGateEnv {
-  VITE_ZGATE_PANEL_ORIGIN?: string;
-}
-
-function resolveDefaultOrigin(): string {
-  const env = (import.meta as ImportMeta & { env?: ZGateEnv }).env ?? {};
-  return env.VITE_ZGATE_PANEL_ORIGIN?.trim() || DEFAULT_PANEL_ORIGIN;
-}
-
-function readStoredOrigin(): string | null {
-  try {
-    return window.localStorage.getItem(PANEL_ORIGIN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function normalizeOrigin(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return "";
-  try {
-    const url = new URL(trimmed);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return "";
-    return url.origin;
-  } catch {
-    return "";
-  }
-}
-
-interface NavState {
-  canGoBack: boolean;
-  canGoForward: boolean;
-  isLoading: boolean;
-}
+/** 验证码重发冷却（与网关侧限制配合） */
+const RESEND_COOLDOWN_SECONDS = 60;
 
 export function AccountBillingSection() {
   const { intl } = useZCodeIntl();
+  const { zgateService } = useServices();
   const platform = usePlatform();
-  const [origin, setOrigin] = useState(() => readStoredOrigin() || resolveDefaultOrigin());
-  const [draftOrigin, setDraftOrigin] = useState(origin);
-  const [editing, setEditing] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [nav, setNav] = useState<NavState>({ canGoBack: false, canGoForward: false, isLoading: true });
-  const webviewRef = useRef<ElectronWebviewTag | null>(null);
-  const cleanupRef = useRef<(() => void) | null>(null);
+  const requestAlert = useAlertDialog();
 
-  const syncNav = useCallback((el: ElectronWebviewTag) => {
-    setNav({
-      canGoBack: el.canGoBack(),
-      canGoForward: el.canGoForward(),
-      isLoading: false,
-    });
-  }, []);
+  const [booting, setBooting] = useState(true);
+  const [overview, setOverview] = useState<ZGateAccountOverview | null>(null);
+  const [mode, setMode] = useState<Mode>("login");
+  const [emailEnabled, setEmailEnabled] = useState(true);
+  const [inviteRequired, setInviteRequired] = useState(true);
+  const [origin, setOrigin] = useState("");
+  const [editingOrigin, setEditingOrigin] = useState(false);
+  const [draftOrigin, setDraftOrigin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  // callback ref：绑定事件并保存清理函数（与 CodingPlanEmbeddedWebviewDialog 同模式）
-  const handleWebviewRef = useCallback(
-    (element: ElectronWebviewTag | null) => {
-      cleanupRef.current?.();
-      cleanupRef.current = null;
-      webviewRef.current = element;
-      if (!element) {
-        setNav({ canGoBack: false, canGoForward: false, isLoading: false });
+  // 登录/注册表单
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
+  const [verifyCode, setVerifyCode] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+
+  // 兑换码与密钥
+  const [redeemCode, setRedeemCode] = useState("");
+  const [keys, setKeys] = useState<ZGateApiKey[]>([]);
+  const [newKeyPlain, setNewKeyPlain] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const loadOrigin = useCallback(async () => {
+    try {
+      const value = await zgateService.getPanelOrigin();
+      setOrigin(value);
+      setDraftOrigin(value);
+    } catch (err) {
+      logger.warn("[ZGate] 读取网关地址失败", { error: String(err) });
+    }
+  }, [zgateService]);
+
+  const loadKeys = useCallback(async () => {
+    const res = await zgateService.listApiKeys();
+    if (res.ok) setKeys(res.data);
+  }, [zgateService]);
+
+  const refresh = useCallback(async () => {
+    setError(null);
+    const res = await zgateService.getAccountOverview();
+    if (!res.ok) {
+      setError(res.error);
+      setOverview(null);
+      return;
+    }
+    setOverview(res.data);
+    if (res.data) {
+      await loadKeys();
+    }
+  }, [loadKeys, zgateService]);
+
+  useEffect(() => {
+    void (async () => {
+      setBooting(true);
+      try {
+        const methods = await zgateService.getAuthMethods();
+        if (methods.ok) {
+          setEmailEnabled(methods.data.email_enabled);
+          setInviteRequired(methods.data.invite_required);
+        }
+        await loadOrigin();
+        await refresh();
+      } finally {
+        setBooting(false);
+      }
+    })();
+  }, [loadOrigin, refresh, zgateService]);
+
+  // 验证码倒计时
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setInterval(() => setCooldown((v) => (v > 0 ? v - 1 : 0)), 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown]);
+
+  const handleSendCode = useCallback(async () => {
+    setError(null);
+    setNotice(null);
+    if (!email.trim()) {
+      setError(intl.formatMessage({ id: "settings.accountBilling.emailRequired" }));
+      return;
+    }
+    if (inviteRequired && !inviteCode.trim()) {
+      setError(intl.formatMessage({ id: "settings.accountBilling.inviteRequired" }));
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await zgateService.sendRegisterCode({
+        email: email.trim(),
+        inviteCode: inviteCode.trim(),
+      });
+      if (!res.ok) {
+        setError(res.error);
         return;
       }
-      const onStart = () => {
-        setLoadError(null);
-        setNav((c) => ({ ...c, isLoading: true }));
-      };
-      const onStop = () => {
-        setLoadError(null);
-        syncNav(element);
-      };
-      const onFail = (event: ElectronWebviewDidFailLoadEvent) => {
-        // 只对主 frame 报错，避免子资源失败把整页打成错误态
-        if (!event.isMainFrame) return;
-        setLoadError(event.errorDescription || String(event.errorCode));
-        setNav((c) => ({ ...c, isLoading: false }));
-      };
-      element.addEventListener("did-start-loading", onStart);
-      element.addEventListener("did-stop-loading", onStop);
-      element.addEventListener("did-fail-load", onFail as EventListener);
-      cleanupRef.current = () => {
-        element.removeEventListener("did-start-loading", onStart);
-        element.removeEventListener("did-stop-loading", onStop);
-        element.removeEventListener("did-fail-load", onFail as EventListener);
-      };
+      setCooldown(RESEND_COOLDOWN_SECONDS);
+      setNotice(intl.formatMessage({ id: "settings.accountBilling.codeSent" }));
+    } finally {
+      setBusy(false);
+    }
+  }, [email, intl, inviteCode, inviteRequired, zgateService]);
+
+  const handleLogin = useCallback(async () => {
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const res = await zgateService.loginByEmail({ email: email.trim(), password });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setPassword("");
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }, [email, password, refresh, zgateService]);
+
+  const handleRegister = useCallback(async () => {
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const res = await zgateService.registerByEmail({
+        email: email.trim(),
+        password,
+        code: verifyCode.trim(),
+        inviteCode: inviteCode.trim(),
+      });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setPassword("");
+      setVerifyCode("");
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }, [email, inviteCode, password, refresh, verifyCode, zgateService]);
+
+  const handleLogout = useCallback(async () => {
+    await zgateService.logout();
+    setOverview(null);
+    setKeys([]);
+    setNewKeyPlain(null);
+    setNotice(null);
+    setError(null);
+  }, [zgateService]);
+
+  const handleRedeem = useCallback(async () => {
+    setError(null);
+    setNotice(null);
+    if (!redeemCode.trim()) return;
+    setBusy(true);
+    try {
+      const res = await zgateService.redeemCode(redeemCode);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setRedeemCode("");
+      setNotice(
+        intl.formatMessage(
+          { id: "settings.accountBilling.redeemSuccess" },
+          { amount: res.data.amount, balance: res.data.balance.toFixed(2) },
+        ),
+      );
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }, [intl, redeemCode, refresh, zgateService]);
+
+  const handleCreateKey = useCallback(async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await zgateService.createApiKey("新密钥");
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setNewKeyPlain(res.data.api_key);
+      await loadKeys();
+    } finally {
+      setBusy(false);
+    }
+  }, [loadKeys, zgateService]);
+
+  const handleRevokeKey = useCallback(
+    async (key: ZGateApiKey) => {
+      const confirmed = await requestAlert({
+        title: intl.formatMessage({ id: "settings.accountBilling.revokeTitle" }),
+        description: intl.formatMessage(
+          { id: "settings.accountBilling.revokeConfirm" },
+          { prefix: key.key_prefix },
+        ),
+        actionLabel: intl.formatMessage({ id: "settings.accountBilling.revokeAction" }),
+      });
+      if (!confirmed) return;
+      const res = await zgateService.revokeApiKey(key.id);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      await loadKeys();
     },
-    [syncNav],
+    [intl, loadKeys, requestAlert, zgateService],
   );
 
-  // 卸载时清理事件监听
-  useEffect(() => () => cleanupRef.current?.(), []);
-
-  const persistOrigin = useCallback((next: string) => {
-    setOrigin(next);
-    setEditing(false);
-    setLoadError(null);
+  const handleCopyKey = useCallback(async () => {
+    if (!newKeyPlain) return;
     try {
-      window.localStorage.setItem(PANEL_ORIGIN_STORAGE_KEY, next);
+      await navigator.clipboard.writeText(newKeyPlain);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      /* 存储失败不影响本次使用 */
+      /* 剪贴板不可用时用户可手动选中复制 */
     }
-  }, []);
+  }, [newKeyPlain]);
 
-  const commitDraft = useCallback(() => {
-    const next = normalizeOrigin(draftOrigin);
-    if (next) persistOrigin(next);
-    else setLoadError(intl.formatMessage({ id: "settings.accountBilling.invalidUrl" }));
-  }, [draftOrigin, persistOrigin, intl]);
+  const handleSaveOrigin = useCallback(async () => {
+    setError(null);
+    const res = await zgateService.setPanelOrigin(draftOrigin);
+    if (!res.ok) {
+      setError(intl.formatMessage({ id: "settings.accountBilling.invalidUrl" }));
+      return;
+    }
+    setOrigin(res.data.origin);
+    setEditingOrigin(false);
+    await refresh();
+  }, [draftOrigin, intl, refresh, zgateService]);
 
-  const handleReload = useCallback(() => {
-    setLoadError(null);
-    webviewRef.current?.reload();
-  }, []);
-
-  const handleOpenExternal = useCallback(() => {
-    platform.openExternal(origin);
-  }, [platform, origin]);
+  if (booting) {
+    return (
+      <div className="flex items-center gap-2 text-ui-sm text-foreground-subtle">
+        <Spinner /> {intl.formatMessage({ id: "common.loading" })}
+      </div>
+    );
+  }
 
   return (
-    <div className="flex flex-col">
-      <EmbeddedWebsiteHeader
-        title={intl.formatMessage({ id: "settings.accountBilling.title" })}
-        loading={nav.isLoading}
-        canGoBack={nav.canGoBack}
-        canGoForward={nav.canGoForward}
-        onBack={() => webviewRef.current?.goBack()}
-        onForward={() => webviewRef.current?.goForward()}
-        onReload={handleReload}
-        onClose={() => {
+    <div className="space-y-4">
+      <OriginBar
+        origin={origin}
+        editing={editingOrigin}
+        draft={draftOrigin}
+        onDraft={setDraftOrigin}
+        onEdit={() => {
           setDraftOrigin(origin);
-          setEditing((v) => !v);
+          setEditingOrigin(true);
         }}
+        onCancel={() => setEditingOrigin(false)}
+        onSave={() => void handleSaveOrigin()}
+        onOpenExternal={() => platform.openExternal(origin)}
       />
 
-      <div className="flex flex-wrap items-center gap-2">
-        {editing ? (
-          <div className="flex w-full items-center gap-2">
-            <input
-              className="min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 py-2 text-ui-base"
-              placeholder={DEFAULT_PANEL_ORIGIN}
-              value={draftOrigin}
-              onChange={(e) => setDraftOrigin(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") commitDraft();
-              }}
-            />
-            <Button size="sm" onClick={commitDraft}>
-              {intl.formatMessage({ id: "common.confirm" })}
-            </Button>
-          </div>
-        ) : (
-          <>
-            <span className="truncate text-ui-sm text-foreground-subtle">{origin}</span>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setDraftOrigin(origin);
-                setEditing(true);
-              }}
-            >
-              {intl.formatMessage({ id: "settings.accountBilling.changeServer" })}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={handleOpenExternal}>
-              <ExternalLinkIcon className="size-3.5" />
-              {intl.formatMessage({ id: "settings.accountBilling.openBrowser" })}
-            </Button>
-          </>
-        )}
-      </div>
-
-      {loadError ? (
-        <div className="mt-3 rounded-xl border border-border bg-surface p-4 text-ui-base text-foreground-subtle">
-          <div className="mb-1 font-medium text-foreground">
-            {intl.formatMessage({ id: "settings.accountBilling.loadFailed" })}
-          </div>
-          <div className="mb-3 text-ui-sm">{loadError}</div>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="outline" onClick={handleReload}>
-              <RefreshCwIcon className="size-3.5" />
-              {intl.formatMessage({ id: "common.retry" })}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={handleOpenExternal}>
-              <ExternalLinkIcon className="size-3.5" />
-              {intl.formatMessage({ id: "settings.accountBilling.openBrowser" })}
-            </Button>
-          </div>
-        </div>
+      {error ? (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      {notice ? (
+        <Alert>
+          <AlertDescription>{notice}</AlertDescription>
+        </Alert>
       ) : null}
 
-      <div className="mt-3 w-full">
-        <webview
-          ref={handleWebviewRef}
-          partition="persist:zgate-panel"
-          src={origin}
-          className={cn(
-            // 设置页右侧是可滚动块布局（无 flex 高度约束），故用视口高度撑满面板。
-            "h-[calc(100vh-13rem)] min-h-[24rem] w-full rounded-xl border border-border bg-background",
-            loadError && "hidden",
-          )}
+      {overview ? (
+        <SignedInView
+          overview={overview}
+          keys={keys}
+          newKeyPlain={newKeyPlain}
+          copied={copied}
+          busy={busy}
+          redeemCode={redeemCode}
+          onRedeemCode={setRedeemCode}
+          onRedeem={() => void handleRedeem()}
+          onCreateKey={() => void handleCreateKey()}
+          onRevokeKey={(key) => void handleRevokeKey(key)}
+          onCopyKey={() => void handleCopyKey()}
+          onRefresh={() => void refresh()}
+          onLogout={() => void handleLogout()}
         />
+      ) : (
+        <AuthView
+          mode={mode}
+          onMode={setMode}
+          emailEnabled={emailEnabled}
+          inviteRequired={inviteRequired}
+          email={email}
+          password={password}
+          inviteCode={inviteCode}
+          verifyCode={verifyCode}
+          cooldown={cooldown}
+          busy={busy}
+          onEmail={setEmail}
+          onPassword={setPassword}
+          onInviteCode={setInviteCode}
+          onVerifyCode={setVerifyCode}
+          onSendCode={() => void handleSendCode()}
+          onSubmit={() => (mode === "login" ? void handleLogin() : void handleRegister())}
+        />
+      )}
+    </div>
+  );
+}
+
+function OriginBar({
+  origin,
+  editing,
+  draft,
+  onDraft,
+  onEdit,
+  onCancel,
+  onSave,
+  onOpenExternal,
+}: {
+  origin: string;
+  editing: boolean;
+  draft: string;
+  onDraft: (value: string) => void;
+  onEdit: () => void;
+  onCancel: () => void;
+  onSave: () => void;
+  onOpenExternal: () => void;
+}) {
+  const { intl } = useZCodeIntl();
+  if (editing) {
+    return (
+      <div className="flex w-full items-center gap-2">
+        <Input
+          value={draft}
+          onChange={(e) => onDraft(e.target.value)}
+          placeholder="https://api.luonew.fun"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onSave();
+            if (e.key === "Escape") onCancel();
+          }}
+        />
+        <Button size="sm" onClick={onSave}>
+          {intl.formatMessage({ id: "common.confirm" })}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          {intl.formatMessage({ id: "common.cancel" })}
+        </Button>
       </div>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="truncate text-ui-sm text-foreground-subtle">{origin}</span>
+      <Button size="sm" variant="outline" onClick={onEdit}>
+        {intl.formatMessage({ id: "settings.accountBilling.changeServer" })}
+      </Button>
+      <Button size="sm" variant="ghost" onClick={onOpenExternal}>
+        <ExternalLinkIcon className="size-3.5" />
+        {intl.formatMessage({ id: "settings.accountBilling.openBrowser" })}
+      </Button>
+    </div>
+  );
+}
+
+function AuthView({
+  mode,
+  onMode,
+  emailEnabled,
+  inviteRequired,
+  email,
+  password,
+  inviteCode,
+  verifyCode,
+  cooldown,
+  busy,
+  onEmail,
+  onPassword,
+  onInviteCode,
+  onVerifyCode,
+  onSendCode,
+  onSubmit,
+}: {
+  mode: Mode;
+  onMode: (mode: Mode) => void;
+  emailEnabled: boolean;
+  inviteRequired: boolean;
+  email: string;
+  password: string;
+  inviteCode: string;
+  verifyCode: string;
+  cooldown: number;
+  busy: boolean;
+  onEmail: (v: string) => void;
+  onPassword: (v: string) => void;
+  onInviteCode: (v: string) => void;
+  onVerifyCode: (v: string) => void;
+  onSendCode: () => void;
+  onSubmit: () => void;
+}) {
+  const { intl } = useZCodeIntl();
+  if (!emailEnabled) {
+    return (
+      <Alert>
+        <AlertDescription>
+          {intl.formatMessage({ id: "settings.accountBilling.emailDisabled" })}
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  return (
+    <Card>
+      <CardContent className="space-y-3 py-4">
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant={mode === "login" ? "secondary" : "ghost"}
+            onClick={() => onMode("login")}
+          >
+            {intl.formatMessage({ id: "settings.accountBilling.tabLogin" })}
+          </Button>
+          <Button
+            size="sm"
+            variant={mode === "register" ? "secondary" : "ghost"}
+            onClick={() => onMode("register")}
+          >
+            {intl.formatMessage({ id: "settings.accountBilling.tabRegister" })}
+          </Button>
+        </div>
+
+        {mode === "register" && inviteRequired ? (
+          <Field label={intl.formatMessage({ id: "settings.accountBilling.inviteCode" })}>
+            <Input
+              value={inviteCode}
+              onChange={(e) => onInviteCode(e.target.value)}
+              placeholder="INV-XXXXXXXX"
+            />
+          </Field>
+        ) : null}
+
+        <Field label={intl.formatMessage({ id: "settings.accountBilling.email" })}>
+          <Input
+            type="email"
+            value={email}
+            onChange={(e) => onEmail(e.target.value)}
+            placeholder="you@example.com"
+            autoComplete="email"
+          />
+        </Field>
+
+        {mode === "register" ? (
+          <Field label={intl.formatMessage({ id: "settings.accountBilling.verifyCode" })}>
+            <div className="flex items-center gap-2">
+              <Input
+                value={verifyCode}
+                onChange={(e) => onVerifyCode(e.target.value)}
+                placeholder={intl.formatMessage({ id: "settings.accountBilling.codePlaceholder" })}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || cooldown > 0}
+                onClick={onSendCode}
+                className="shrink-0"
+              >
+                {cooldown > 0
+                  ? intl.formatMessage(
+                      { id: "settings.accountBilling.resendIn" },
+                      { seconds: cooldown },
+                    )
+                  : intl.formatMessage({ id: "settings.accountBilling.sendCode" })}
+              </Button>
+            </div>
+          </Field>
+        ) : null}
+
+        <Field label={intl.formatMessage({ id: "settings.accountBilling.password" })}>
+          <Input
+            type="password"
+            value={password}
+            onChange={(e) => onPassword(e.target.value)}
+            placeholder={intl.formatMessage({ id: "settings.accountBilling.passwordHint" })}
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onSubmit();
+            }}
+          />
+        </Field>
+
+        <Button size="sm" disabled={busy} onClick={onSubmit}>
+          {busy ? <Spinner /> : null}
+          {mode === "login"
+            ? intl.formatMessage({ id: "settings.accountBilling.login" })
+            : intl.formatMessage({ id: "settings.accountBilling.register" })}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SignedInView({
+  overview,
+  keys,
+  newKeyPlain,
+  copied,
+  busy,
+  redeemCode,
+  onRedeemCode,
+  onRedeem,
+  onCreateKey,
+  onRevokeKey,
+  onCopyKey,
+  onRefresh,
+  onLogout,
+}: {
+  overview: ZGateAccountOverview;
+  keys: ZGateApiKey[];
+  newKeyPlain: string | null;
+  copied: boolean;
+  busy: boolean;
+  redeemCode: string;
+  onRedeemCode: (v: string) => void;
+  onRedeem: () => void;
+  onCreateKey: () => void;
+  onRevokeKey: (key: ZGateApiKey) => void;
+  onCopyKey: () => void;
+  onRefresh: () => void;
+  onLogout: () => void;
+}) {
+  const { intl } = useZCodeIntl();
+  const { user, summary } = overview;
+
+  return (
+    <>
+      <Card>
+        <CardContent className="space-y-3 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              {user.wx_avatar ? (
+                <img src={user.wx_avatar} alt="" className="size-8 rounded-full object-cover" />
+              ) : (
+                <div className="size-8 rounded-full bg-secondary" />
+              )}
+              <div className="min-w-0">
+                <div className="truncate text-ui-base font-medium">
+                  {user.email || user.username}
+                </div>
+                <div className="text-ui-sm text-foreground-subtle">
+                  {intl.formatMessage({ id: "settings.accountBilling.requestsLabel" })}
+                  {summary.requests}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button size="sm" variant="outline" disabled={busy} onClick={onRefresh}>
+                <RefreshCwIcon className="size-3.5" />
+                {intl.formatMessage({ id: "common.refresh" })}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={onLogout}>
+                <LogOutIcon className="size-3.5" />
+                {intl.formatMessage({ id: "settings.accountBilling.logout" })}
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex items-baseline gap-2">
+            <span className="text-2xl font-semibold tabular-nums">{user.balance.toFixed(2)}</span>
+            <span className="text-ui-sm text-foreground-subtle">
+              {intl.formatMessage({ id: "settings.accountBilling.credits" })}
+            </span>
+            <span className="ml-3 text-ui-sm text-foreground-subtle">
+              {intl.formatMessage({ id: "settings.accountBilling.totalSpent" })}
+              {user.total_spent.toFixed(2)}
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="space-y-2 py-4">
+          <Label>{intl.formatMessage({ id: "settings.accountBilling.redeemTitle" })}</Label>
+          <div className="flex items-center gap-2">
+            <Input
+              value={redeemCode}
+              onChange={(e) => onRedeemCode(e.target.value)}
+              placeholder="ZG-XXXXXXXX"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") onRedeem();
+              }}
+            />
+            <Button size="sm" disabled={busy} onClick={onRedeem} className="shrink-0">
+              {intl.formatMessage({ id: "settings.accountBilling.redeem" })}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="space-y-3 py-4">
+          <div className="flex items-center justify-between">
+            <Label>{intl.formatMessage({ id: "settings.accountBilling.keysTitle" })}</Label>
+            <Button size="sm" variant="outline" disabled={busy} onClick={onCreateKey}>
+              <PlusIcon className="size-3.5" />
+              {intl.formatMessage({ id: "settings.accountBilling.newKey" })}
+            </Button>
+          </div>
+
+          {newKeyPlain ? (
+            <div className="space-y-1.5 rounded-lg border border-border bg-surface p-3">
+              <div className="text-ui-sm text-foreground-subtle">
+                {intl.formatMessage({ id: "settings.accountBilling.newKeyHint" })}
+              </div>
+              <div className="flex items-center gap-2">
+                <code className="min-w-0 flex-1 truncate text-ui-sm">{newKeyPlain}</code>
+                <Button size="sm" variant="outline" onClick={onCopyKey}>
+                  {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+                  {copied
+                    ? intl.formatMessage({ id: "settings.accountBilling.copied" })
+                    : intl.formatMessage({ id: "settings.accountBilling.copy" })}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {keys.length === 0 ? (
+            <p className="text-ui-sm text-foreground-subtle">
+              {intl.formatMessage({ id: "settings.accountBilling.noKeys" })}
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              {keys.map((key) => (
+                <div
+                  key={key.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <code className="text-ui-sm">{key.key_prefix}…</code>
+                    <span className="truncate text-ui-sm text-foreground-subtle">
+                      {key.name ?? ""}
+                    </span>
+                    {key.status !== "active" ? (
+                      <Badge variant="outline">{key.status}</Badge>
+                    ) : null}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => onRevokeKey(key)}
+                  >
+                    <Trash2Icon className="size-3.5" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <Label>{label}</Label>
+      {children}
     </div>
   );
 }

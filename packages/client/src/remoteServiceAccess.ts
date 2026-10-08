@@ -39,6 +39,7 @@ import {
   ISettingsSyncService,
   IFeedbackService,
   IPromptAttachmentTransferService,
+  IZGateService,
   IWindowControllerService,
   type IServiceAccessor,
 } from "@zcode/services";
@@ -92,6 +93,8 @@ export class RemoteServiceAccess implements IServiceAccessor {
   readonly settingsSyncService: ISettingsSyncService;
   readonly feedbackService: IFeedbackService;
   readonly promptAttachmentTransferService: IPromptAttachmentTransferService;
+  /** WeCode 计费网关账户服务（自有）。 */
+  readonly zgateService: IZGateService;
 
   constructor(channelClient: IChannelClient) {
     this.fileService = ProxyChannel.toService<IFileService>(
@@ -218,6 +221,9 @@ export class RemoteServiceAccess implements IServiceAccessor {
     );
     this.promptAttachmentTransferService = ProxyChannel.toService<IPromptAttachmentTransferService>(
       channelClient.getChannel(IPromptAttachmentTransferService.channelName),
+    );
+    this.zgateService = ProxyChannel.toService<IZGateService>(
+      channelClient.getChannel(IZGateService.channelName),
     );
   }
 }

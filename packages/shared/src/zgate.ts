@@ -1,0 +1,99 @@
+/**
+ * WeCode 计费网关（api.luonew.fun）账户面板的跨进程类型。
+ *
+ * 为什么放在 shared：这些类型要同时被 host 服务（实现）与渲染层（调用）使用，
+ * 通过 RPC 传输，所以必须在共享包定义，不能只在 services 或 ui 里。
+ *
+ * 网关是自建的 Cloudflare Worker，接口不带 CORS 头，故渲染层不能直连，
+ * 统一经 IZGateService 在 host 侧发起请求。
+ */
+
+/** 登录/注册返回的会话 */
+export interface ZGateSession {
+  token: string;
+  user: ZGateUser;
+}
+
+/** 网关用户信息 */
+export interface ZGateUser {
+  id: string;
+  username: string;
+  balance: number;
+  total_spent: number;
+  status: string;
+  created_at?: string;
+  email?: string | null;
+  invite_code?: string | null;
+  wx_nickname?: string | null;
+  wx_avatar?: string | null;
+}
+
+/** 用量摘要 */
+export interface ZGateUsageSummary {
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost: number;
+}
+
+/** 账户概览（用户 + 用量） */
+export interface ZGateAccountOverview {
+  user: ZGateUser;
+  summary: ZGateUsageSummary;
+}
+
+/** API 密钥条目 */
+export interface ZGateApiKey {
+  id: string;
+  name?: string | null;
+  key_prefix: string;
+  status: string;
+  created_at?: string;
+  last_used_at?: string | null;
+}
+
+/** 创建密钥的返回（含明文，仅此一次可见） */
+export interface ZGateCreatedApiKey {
+  api_key: string;
+}
+
+/** 兑换结果 */
+export interface ZGateRedeemResult {
+  amount: number;
+  balance: number;
+}
+
+/** 网关登录方式（用于面板按实际配置渲染） */
+export interface ZGateAuthMethods {
+  email_enabled: boolean;
+  invite_required: boolean;
+  mail_configured: boolean;
+}
+
+/** 邮箱注册第一步：发验证码 */
+export interface ZGateSendCodeInput {
+  email: string;
+  inviteCode: string;
+}
+
+/** 邮箱注册 */
+export interface ZGateEmailRegisterInput {
+  email: string;
+  password: string;
+  code: string;
+  inviteCode: string;
+}
+
+/** 邮箱登录 */
+export interface ZGateEmailLoginInput {
+  email: string;
+  password: string;
+}
+
+/** 网关调用结果：失败时带用户可读原因，不抛异常穿透 RPC */
+export type ZGateResult<T> = { ok: true; data: T } | { ok: false; error: string };
+
+/** 网关地址覆盖（用户可在面板里改） */
+export interface ZGateOriginConfig {
+  origin: string;
+}

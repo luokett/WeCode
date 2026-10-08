@@ -328,6 +328,8 @@ import { IMemoryService } from "./memory/memory.js";
 import { ISettingsSyncService } from "./settings-sync/settingsSync.js";
 import { IFeedbackService } from "./feedback/feedback.js";
 import { IPromptAttachmentTransferService } from "./prompt-attachment-transfer/promptAttachmentTransfer.js";
+import { IZGateService } from "./zgate/zgate.js";
+import { createZGateService } from "./zgate/zgateService.js";
 import { createFileService } from "./file/fileService.js";
 import { createMediaPreviewService } from "./media-preview/mediaPreview.js";
 import type { WorkspaceFileSearchFilter } from "./file/workspaceFileMentionFilter.js";
@@ -2596,7 +2598,15 @@ export function createLocalServices(options: {
         oauthService,
       }),
     )
-    .register(IPromptAttachmentTransferService, createLocalPromptAttachmentTransferService());
+    .register(IPromptAttachmentTransferService, createLocalPromptAttachmentTransferService())
+    // WeCode 计费网关账户服务（自有）：复用 host apiClient（代理跟随设置页）。
+    .register(
+      IZGateService,
+      createZGateService({
+        apiClient,
+        credentialService,
+      }),
+    );
 
   // 即使初始配置关闭也必须登记 lifecycle disposer：terminal fence 需要早于任意延迟 setting/acquire
   // 恢复，不能把"当前还没有 Helper"误当成"不需要生命周期所有者"。dispose 时串行 stop host。

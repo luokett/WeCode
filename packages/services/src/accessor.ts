@@ -39,6 +39,7 @@ import type { IPromptAttachmentTransferService } from "./prompt-attachment-trans
 import type { IWindowControllerService } from "./window-controller/windowController.js";
 import type { IOnboardingRecordService } from "./onboarding/onboardingRecord.js";
 import type { IConversationShareService } from "./conversation-share/conversationShare.js";
+import type { IZGateService } from "./zgate/zgate.js";
 
 /** UI 层消费的统一服务接口 */
 export interface IServiceAccessor {
@@ -88,4 +89,6 @@ export interface IServiceAccessor {
   readonly settingsSyncService: ISettingsSyncService;
   readonly feedbackService: IFeedbackService;
   readonly promptAttachmentTransferService: IPromptAttachmentTransferService;
+  /** WeCode 计费网关账户服务（自有：登录/余额/兑换码/密钥）。 */
+  readonly zgateService: IZGateService;
 }
