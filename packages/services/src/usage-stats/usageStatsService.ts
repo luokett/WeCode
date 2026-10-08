@@ -21,6 +21,11 @@ import type { IAccountRequestAuthService } from "../model-provider/accountReques
 import type { IZCodeAgentService } from "../zcode-agent/zcodeAgent.js";
 import type { IUsageStatsService } from "./usageStats.js";
 import {
+  queryWeCodeAccountBalance,
+  type WeCodeAccountBalanceRequest,
+  type WeCodeAccountBalanceResult,
+} from "./wecodeAccountBalance.js";
+import {
   BigModelUsageQuotaProvider,
   type UsageApiAuthorizationRequest,
   type UsageApiAuthorization,
@@ -123,6 +128,13 @@ export function createUsageStatsService(
       request: UsageEntitlementRequest = {},
     ): Promise<UsageEntitlementSnapshot> {
       return quotaProvider.getSnapshotForRequest(request);
+    },
+    async queryWeCodeAccountBalance(
+      request: WeCodeAccountBalanceRequest,
+    ): Promise<WeCodeAccountBalanceResult> {
+      // WeCode 多账号：只按传入的 authorization 查询，不读全局凭据，
+      // 因此可以查任意（非活跃）账号的额度。
+      return queryWeCodeAccountBalance(dependencies.apiClient, request.authorization);
     },
   };
 }

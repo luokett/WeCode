@@ -56,6 +56,7 @@ import {
 import { buildUsageEntitlementCacheKey } from "@/lib/usageEntitlementCache.js";
 import { ModelProviderSection } from "@/settings/ModelProviderSection.js";
 import { AccountBillingSection } from "@/settings/AccountBillingSection.js";
+import { AccountVaultSection } from "@/settings/AccountVaultSection.js";
 import { useCodingPlanUpgradeDialog } from "@/settings/CodingPlanUpgradeDialogProvider.js";
 import { useEnterpriseCodingPlanProducts } from "@/settings/model-provider-section/useEnterpriseCodingPlanProducts.js";
 import { UsageStatsSection, type UsageStatsSectionTab } from "@/settings/UsageStatsSection.js";
@@ -1950,6 +1951,8 @@ export function SettingsPage({
                           />
                         ) : activeSection === "accountBilling" ? (
                           <AccountBillingSection />
+                        ) : activeSection === "accountVault" ? (
+                          <AccountVaultSection />
                         ) : null}
                       </div>
                     </div>

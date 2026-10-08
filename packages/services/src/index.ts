@@ -227,6 +227,12 @@ export { IOAuthService } from "./oauth/oauth.js";
 
 // UsageStats service — IUsageStatsService is both a type (interface) and value (descriptor)
 export { IUsageStatsService } from "./usage-stats/usageStats.js";
+// WeCode 多账号额度查询（自有模块）：面板经 usageStatsService 调用
+export type {
+  WeCodeAccountBalanceBucket,
+  WeCodeAccountBalanceRequest,
+  WeCodeAccountBalanceResult,
+} from "./usage-stats/wecodeAccountBalance.js";
 
 // Storage（资源管理器「存储」tab）：数据类型在 @zcode/shared；这里只导出服务接口与卷分组纯函数
 export type { IStorageService } from "./storage/contract.js";

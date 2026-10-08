@@ -20,6 +20,7 @@ export type SettingsSectionId =
   | "computerUse"
   | "automations"
   | "accountBilling"
+  | "accountVault"
   | "shortcuts";
 
 type SettingsUsageTabTarget = "app" | "codingPlan";
@@ -79,6 +80,7 @@ function isSettingsSectionId(value: string): value is SettingsSectionId {
     value === "computerUse" ||
     value === "automations" ||
     value === "accountBilling" ||
+    value === "accountVault" ||
     value === "shortcuts"
   );
 }

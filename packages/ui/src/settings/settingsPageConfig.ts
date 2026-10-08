@@ -19,6 +19,7 @@ import {
   Keyboard,
   FileSearch,
   Wallet,
+  Users,
 } from "lucide-react";
 import { isSettingsSectionEnabled, type SettingsSectionId } from "@/lib/settingsNavigation.js";
 import type { Theme } from "@/useTheme.js";
@@ -72,6 +73,13 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     id: "accountBilling",
     icon: Wallet,
     titleId: "settings.accountBilling.title",
+    groupId: "basics",
+  },
+  {
+    // WeCode 自有：多账号免费额度管理器（见 REQUIREMENTS R2）
+    id: "accountVault",
+    icon: Users,
+    titleId: "settings.accountVault.title",
     groupId: "basics",
   },
   {
