@@ -4,10 +4,10 @@ import {
   DesktopCommandIds,
   desktopMenuMessageIds,
   getDesktopMenuMessage,
-  ZCODE_PRODUCT_FLAVOR,
   type DesktopCommandId,
   type Locale,
 } from "@zcode/shared";
+import { isDesktopAutoUpdateEnabled } from "./wecodeUpdatePolicy.js";
 
 let desktopTray: Tray | null = null;
 let rebuildDesktopTrayContextMenu: (() => void) | null = null;
@@ -72,8 +72,8 @@ export function createWindowsDesktopTray(options: {
           click: () => executeTrayCommand(DesktopCommandIds.OpenWorkspace),
         },
         { type: "separator" },
-        // 更新入口跟随产品身份：Preview（含生产后端的 Preview）禁用更新器，托盘也不能露出入口。
-        ...(ZCODE_PRODUCT_FLAVOR === "production"
+        // 更新入口跟随产品更新策略：WeCode 不做自动更新，托盘也不露出入口。
+        ...(isDesktopAutoUpdateEnabled()
           ? [
               {
                 label: getLabel(desktopMenuMessageIds.helpCheckForUpdates),
