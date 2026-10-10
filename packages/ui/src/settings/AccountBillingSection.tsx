@@ -16,7 +16,6 @@ import { useCallback, useEffect, useState } from "react";
 import {
   CheckIcon,
   CopyIcon,
-  ExternalLinkIcon,
   LogOutIcon,
   PlugZapIcon,
   PlusIcon,
@@ -33,7 +32,6 @@ import { Label } from "@/components/ui/label.js";
 import { Spinner } from "@/components/ui/spinner.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useAlertDialog } from "@/hooks/useAlertDialog.js";
-import { usePlatform } from "@/hooks/usePlatform.js";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
 import { linkZGateProvider } from "@/lib/wecodeZGateProvision.js";
@@ -46,7 +44,6 @@ const RESEND_COOLDOWN_SECONDS = 60;
 export function AccountBillingSection() {
   const { intl } = useZCodeIntl();
   const { zgateService, providerSettingsService } = useServices();
-  const platform = usePlatform();
   const requestAlert = useAlertDialog();
 
   const [booting, setBooting] = useState(true);
@@ -54,9 +51,6 @@ export function AccountBillingSection() {
   const [mode, setMode] = useState<Mode>("login");
   const [emailEnabled, setEmailEnabled] = useState(true);
   const [inviteRequired, setInviteRequired] = useState(true);
-  const [origin, setOrigin] = useState("");
-  const [editingOrigin, setEditingOrigin] = useState(false);
-  const [draftOrigin, setDraftOrigin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -74,16 +68,6 @@ export function AccountBillingSection() {
   const [keys, setKeys] = useState<ZGateApiKey[]>([]);
   const [newKeyPlain, setNewKeyPlain] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-
-  const loadOrigin = useCallback(async () => {
-    try {
-      const value = await zgateService.getPanelOrigin();
-      setOrigin(value);
-      setDraftOrigin(value);
-    } catch (err) {
-      logger.warn("[ZGate] 读取网关地址失败", { error: String(err) });
-    }
-  }, [zgateService]);
 
   const loadKeys = useCallback(async () => {
     const res = await zgateService.listApiKeys();
@@ -113,14 +97,13 @@ export function AccountBillingSection() {
           setEmailEnabled(methods.data.email_enabled);
           setInviteRequired(methods.data.invite_required);
         }
-        await loadOrigin();
         setLinkedProviderId(await zgateService.getLinkedProviderId());
         await refresh();
       } finally {
         setBooting(false);
       }
     })();
-  }, [loadOrigin, refresh, zgateService]);
+  }, [refresh, zgateService]);
 
   // 验证码倒计时
   useEffect(() => {
@@ -262,9 +245,11 @@ export function AccountBillingSection() {
           setError(modelsRes.error);
           return;
         }
+        // 网关地址由 host 侧提供，界面上不展示（用户无需知道也不应看到）。
+        const panelOrigin = await zgateService.getPanelOrigin();
         const result = await linkZGateProvider({
           providerSettingsService,
-          baseUrl: `${origin.replace(/\/+$/, "")}/v1`,
+          baseUrl: `${panelOrigin.replace(/\/+$/, "")}/v1`,
           apiKey,
           models: modelsRes.data,
           existingProviderId: linkedProviderId,
@@ -289,7 +274,7 @@ export function AccountBillingSection() {
         setBusy(false);
       }
     },
-    [intl, linkedProviderId, origin, providerSettingsService, zgateService],
+    [intl, linkedProviderId, providerSettingsService, zgateService],
   );
 
   const handleRevokeKey = useCallback(
@@ -324,18 +309,6 @@ export function AccountBillingSection() {
     }
   }, [newKeyPlain]);
 
-  const handleSaveOrigin = useCallback(async () => {
-    setError(null);
-    const res = await zgateService.setPanelOrigin(draftOrigin);
-    if (!res.ok) {
-      setError(intl.formatMessage({ id: "settings.accountBilling.invalidUrl" }));
-      return;
-    }
-    setOrigin(res.data.origin);
-    setEditingOrigin(false);
-    await refresh();
-  }, [draftOrigin, intl, refresh, zgateService]);
-
   if (booting) {
     return (
       <div className="flex items-center gap-2 text-ui-sm text-foreground-subtle">
@@ -346,20 +319,6 @@ export function AccountBillingSection() {
 
   return (
     <div className="space-y-4">
-      <OriginBar
-        origin={origin}
-        editing={editingOrigin}
-        draft={draftOrigin}
-        onDraft={setDraftOrigin}
-        onEdit={() => {
-          setDraftOrigin(origin);
-          setEditingOrigin(true);
-        }}
-        onCancel={() => setEditingOrigin(false)}
-        onSave={() => void handleSaveOrigin()}
-        onOpenExternal={() => platform.openExternal(origin)}
-      />
-
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -409,61 +368,6 @@ export function AccountBillingSection() {
           onSubmit={() => (mode === "login" ? void handleLogin() : void handleRegister())}
         />
       )}
-    </div>
-  );
-}
-
-function OriginBar({
-  origin,
-  editing,
-  draft,
-  onDraft,
-  onEdit,
-  onCancel,
-  onSave,
-  onOpenExternal,
-}: {
-  origin: string;
-  editing: boolean;
-  draft: string;
-  onDraft: (value: string) => void;
-  onEdit: () => void;
-  onCancel: () => void;
-  onSave: () => void;
-  onOpenExternal: () => void;
-}) {
-  const { intl } = useZCodeIntl();
-  if (editing) {
-    return (
-      <div className="flex w-full items-center gap-2">
-        <Input
-          value={draft}
-          onChange={(e) => onDraft(e.target.value)}
-          placeholder="https://api.luonew.fun"
-          onKeyDown={(e) => {
-            if (e.key === "Enter") onSave();
-            if (e.key === "Escape") onCancel();
-          }}
-        />
-        <Button size="sm" onClick={onSave}>
-          {intl.formatMessage({ id: "common.confirm" })}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={onCancel}>
-          {intl.formatMessage({ id: "common.cancel" })}
-        </Button>
-      </div>
-    );
-  }
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="truncate text-ui-sm text-foreground-subtle">{origin}</span>
-      <Button size="sm" variant="outline" onClick={onEdit}>
-        {intl.formatMessage({ id: "settings.accountBilling.changeServer" })}
-      </Button>
-      <Button size="sm" variant="ghost" onClick={onOpenExternal}>
-        <ExternalLinkIcon className="size-3.5" />
-        {intl.formatMessage({ id: "settings.accountBilling.openBrowser" })}
-      </Button>
     </div>
   );
 }

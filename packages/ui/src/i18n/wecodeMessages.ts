@@ -11,10 +11,7 @@
 /** 中文文案 */
 export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
   "settings.accountBilling.title": "账户与充值",
-  "settings.accountBilling.changeServer": "更改服务器",
-  "settings.accountBilling.openBrowser": "浏览器打开",
   "settings.accountBilling.loadFailed": "面板加载失败",
-  "settings.accountBilling.invalidUrl": "地址无效，需以 http:// 或 https:// 开头",
   // 账户与充值（原生面板）
   "settings.accountBilling.tabLogin": "登录",
   "settings.accountBilling.tabRegister": "注册",
@@ -88,10 +85,7 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
 /** 英文文案 */
 export const WECODE_MESSAGES_EN_US: Record<string, string> = {
   "settings.accountBilling.title": "Account & Billing",
-  "settings.accountBilling.changeServer": "Change server",
-  "settings.accountBilling.openBrowser": "Open in browser",
   "settings.accountBilling.loadFailed": "Failed to load panel",
-  "settings.accountBilling.invalidUrl": "Invalid URL — must start with http:// or https://",
   // Account & billing (native panel)
   "settings.accountBilling.tabLogin": "Sign in",
   "settings.accountBilling.tabRegister": "Sign up",

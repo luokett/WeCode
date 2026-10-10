@@ -26,6 +26,29 @@ const TARGETS = [
   { from: "desktop-build/icon.png", to: "packages/desktop/build/icon.png", label: "桌面端主图标" },
   { from: "desktop-build/icon.ico", to: "packages/desktop/build/icon.ico", label: "Windows 图标" },
   { from: "desktop-build/icon.icns", to: "packages/desktop/build/icon.icns", label: "macOS 图标" },
+  // 以下三项是 electron-builder 实际引用的资源。曾因漏注入导致打包后图标仍是旧的：
+  //   icon_windows.png → resources/icon_windows.png，开发态与打包态的任务栏/窗口图标
+  //   icon_installer.ico/.icns → NSIS 安装器与卸载器图标
+  {
+    from: "desktop-build/icon_windows.png",
+    to: "packages/desktop/build/icon_windows.png",
+    label: "Windows 窗口/任务栏图标",
+  },
+  {
+    from: "desktop-build/icon_installer.ico",
+    to: "packages/desktop/build/icon_installer.ico",
+    label: "Windows 安装器图标",
+  },
+  {
+    from: "desktop-build/icon_installer.icns",
+    to: "packages/desktop/build/icon_installer.icns",
+    label: "macOS 安装器图标",
+  },
+  {
+    from: "desktop-build/icon_installer.png",
+    to: "packages/desktop/build/icon_installer.png",
+    label: "安装器备用 PNG",
+  },
   { from: "icon_512@2x.png", to: "public/icon_512@2x.png", label: "Web 大图标" },
   { from: "web/favicon.ico", to: "packages/web/public/favicon.ico", label: "网站 favicon" },
 ];
