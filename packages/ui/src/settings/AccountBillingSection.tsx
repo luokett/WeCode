@@ -18,6 +18,7 @@ import {
   CopyIcon,
   ExternalLinkIcon,
   LogOutIcon,
+  PlugZapIcon,
   PlusIcon,
   RefreshCwIcon,
   Trash2Icon,
@@ -35,6 +36,7 @@ import { useAlertDialog } from "@/hooks/useAlertDialog.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
+import { linkZGateProvider } from "@/lib/wecodeZGateProvision.js";
 
 type Mode = "login" | "register";
 
@@ -43,7 +45,7 @@ const RESEND_COOLDOWN_SECONDS = 60;
 
 export function AccountBillingSection() {
   const { intl } = useZCodeIntl();
-  const { zgateService } = useServices();
+  const { zgateService, providerSettingsService } = useServices();
   const platform = usePlatform();
   const requestAlert = useAlertDialog();
 
@@ -58,6 +60,7 @@ export function AccountBillingSection() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [linkedProviderId, setLinkedProviderId] = useState<string | null>(null);
 
   // 登录/注册表单
   const [email, setEmail] = useState("");
@@ -111,6 +114,7 @@ export function AccountBillingSection() {
           setInviteRequired(methods.data.invite_required);
         }
         await loadOrigin();
+        setLinkedProviderId(await zgateService.getLinkedProviderId());
         await refresh();
       } finally {
         setBooting(false);
@@ -242,6 +246,52 @@ export function AccountBillingSection() {
     }
   }, [loadKeys, zgateService]);
 
+  /**
+   * 一键接入：把网关配成可用的 provider（baseUrl + 密钥 + 模型清单全自动填好）。
+   *
+   * 用户不必再去「模型设置」手填，这是"开箱即用"的关键一步。
+   */
+  const handleLinkProvider = useCallback(
+    async (apiKey: string) => {
+      setError(null);
+      setNotice(null);
+      setBusy(true);
+      try {
+        const modelsRes = await zgateService.listModels();
+        if (!modelsRes.ok) {
+          setError(modelsRes.error);
+          return;
+        }
+        const result = await linkZGateProvider({
+          providerSettingsService,
+          baseUrl: `${origin.replace(/\/+$/, "")}/v1`,
+          apiKey,
+          models: modelsRes.data,
+          existingProviderId: linkedProviderId,
+        });
+        setLinkedProviderId(result.providerId);
+        await zgateService.setLinkedProviderId(result.providerId);
+        setNotice(
+          intl.formatMessage(
+            { id: "settings.accountBilling.linked" },
+            { count: result.modelCount },
+          ),
+        );
+      } catch (err) {
+        logger.warn("[ZGate] 一键接入失败", { error: String(err) });
+        setError(
+          intl.formatMessage(
+            { id: "settings.accountBilling.linkFailed" },
+            { error: err instanceof Error ? err.message : String(err) },
+          ),
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [intl, linkedProviderId, origin, providerSettingsService, zgateService],
+  );
+
   const handleRevokeKey = useCallback(
     async (key: ZGateApiKey) => {
       const confirmed = await requestAlert({
@@ -328,10 +378,12 @@ export function AccountBillingSection() {
           newKeyPlain={newKeyPlain}
           copied={copied}
           busy={busy}
+          linked={linkedProviderId !== null}
           redeemCode={redeemCode}
           onRedeemCode={setRedeemCode}
           onRedeem={() => void handleRedeem()}
           onCreateKey={() => void handleCreateKey()}
+          onLinkProvider={() => void handleLinkProvider(newKeyPlain ?? "")}
           onRevokeKey={(key) => void handleRevokeKey(key)}
           onCopyKey={() => void handleCopyKey()}
           onRefresh={() => void refresh()}
@@ -557,10 +609,12 @@ function SignedInView({
   newKeyPlain,
   copied,
   busy,
+  linked,
   redeemCode,
   onRedeemCode,
   onRedeem,
   onCreateKey,
+  onLinkProvider,
   onRevokeKey,
   onCopyKey,
   onRefresh,
@@ -571,10 +625,12 @@ function SignedInView({
   newKeyPlain: string | null;
   copied: boolean;
   busy: boolean;
+  linked: boolean;
   redeemCode: string;
   onRedeemCode: (v: string) => void;
   onRedeem: () => void;
   onCreateKey: () => void;
+  onLinkProvider: () => void;
   onRevokeKey: (key: ZGateApiKey) => void;
   onCopyKey: () => void;
   onRefresh: () => void;
@@ -671,9 +727,32 @@ function SignedInView({
                     ? intl.formatMessage({ id: "settings.accountBilling.copied" })
                     : intl.formatMessage({ id: "settings.accountBilling.copy" })}
                 </Button>
+                <Button size="sm" disabled={busy} onClick={onLinkProvider}>
+                  <PlugZapIcon className="size-3.5" />
+                  {intl.formatMessage({ id: "settings.accountBilling.linkNow" })}
+                </Button>
               </div>
             </div>
-          ) : null}
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant={linked ? "outline" : "default"}
+                disabled={busy}
+                onClick={onLinkProvider}
+              >
+                <PlugZapIcon className="size-3.5" />
+                {linked
+                  ? intl.formatMessage({ id: "settings.accountBilling.relink" })
+                  : intl.formatMessage({ id: "settings.accountBilling.link" })}
+              </Button>
+              <span className="text-ui-sm text-foreground-subtle">
+                {linked
+                  ? intl.formatMessage({ id: "settings.accountBilling.linkedHint" })
+                  : intl.formatMessage({ id: "settings.accountBilling.linkHint" })}
+              </span>
+            </div>
+          )}
 
           {keys.length === 0 ? (
             <p className="text-ui-sm text-foreground-subtle">

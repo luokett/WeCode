@@ -93,6 +93,13 @@ export interface ZGateEmailLoginInput {
 /** 网关调用结果：失败时带用户可读原因，不抛异常穿透 RPC */
 export type ZGateResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
+/** 网关公布的模型条目（/v1/models） */
+export interface ZGateModelDescriptor {
+  id: string;
+  object?: string;
+  owned_by?: string;
+}
+
 /** 网关地址覆盖（用户可在面板里改） */
 export interface ZGateOriginConfig {
   origin: string;

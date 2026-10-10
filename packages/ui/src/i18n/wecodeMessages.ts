@@ -48,6 +48,13 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
   "settings.accountBilling.revokeTitle": "吊销密钥",
   "settings.accountBilling.revokeConfirm": "确定吊销密钥 {prefix}…？使用该密钥的调用会立即失败。",
   "settings.accountBilling.revokeAction": "吊销",
+  "settings.accountBilling.link": "一键接入",
+  "settings.accountBilling.linkNow": "接入并开始使用",
+  "settings.accountBilling.relink": "重新接入",
+  "settings.accountBilling.linkHint": "自动创建模型供应商，无需手动填地址。",
+  "settings.accountBilling.linkedHint": "已接入，可直接在模型选择器中使用。",
+  "settings.accountBilling.linked": "接入完成，已添加 {count} 个模型。",
+  "settings.accountBilling.linkFailed": "接入失败：{error}",
 
   // 额度管理器（多账号，见 REQUIREMENTS R2）
   "settings.accountVault.title": "额度管理器",
@@ -119,6 +126,14 @@ export const WECODE_MESSAGES_EN_US: Record<string, string> = {
   "settings.accountBilling.revokeConfirm":
     "Revoke key {prefix}…? Requests using it will fail immediately.",
   "settings.accountBilling.revokeAction": "Revoke",
+  "settings.accountBilling.link": "One-click setup",
+  "settings.accountBilling.linkNow": "Connect and start using",
+  "settings.accountBilling.relink": "Reconnect",
+  "settings.accountBilling.linkHint":
+    "Creates the model provider automatically — no manual URL entry.",
+  "settings.accountBilling.linkedHint": "Connected — usable from the model picker now.",
+  "settings.accountBilling.linked": "Connected. Added {count} model(s).",
+  "settings.accountBilling.linkFailed": "Setup failed: {error}",
 
   // Account vault (multi-account, see REQUIREMENTS R2)
   "settings.accountVault.title": "Quota Manager",

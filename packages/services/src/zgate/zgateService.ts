@@ -13,6 +13,7 @@ import type {
   ZGateCreatedApiKey,
   ZGateEmailLoginInput,
   ZGateEmailRegisterInput,
+  ZGateModelDescriptor,
   ZGateRedeemResult,
   ZGateResult,
   ZGateSendCodeInput,
@@ -30,6 +31,8 @@ const DEFAULT_PANEL_ORIGIN = "https://api.luonew.fun";
  */
 const PANEL_ORIGIN_CREDENTIAL_KEY = "wecode:zgate:origin";
 const ZGATE_TOKEN_KEY = "wecode:zgate:token";
+/** 已接入的 provider ID，避免重复「一键接入」建出多份配置 */
+const LINKED_PROVIDER_KEY = "wecode:zgate:linkedProvider";
 const REQUEST_TIMEOUT_MS = 15_000;
 const log = createServiceLogger("zgate");
 
@@ -237,6 +240,35 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
 
     async getPanelOrigin() {
       return resolveOrigin();
+    },
+
+    async listModels() {
+      // /v1/models 是公开接口，不需要 token。
+      const res = await call<{ data?: ZGateModelDescriptor[] }>("/v1/models", { token: null });
+      if (!res.ok) return res;
+      const list = Array.isArray(res.data?.data) ? res.data.data : [];
+      return {
+        ok: true,
+        data: list.filter(
+          (item): item is ZGateModelDescriptor =>
+            typeof item?.id === "string" && item.id.trim() !== "",
+        ),
+      };
+    },
+
+    async getLinkedProviderId() {
+      const raw = await options.credentialService.load(LINKED_PROVIDER_KEY);
+      const value = raw?.trim() ?? "";
+      return value || null;
+    },
+
+    async setLinkedProviderId(providerId: string | null) {
+      const value = providerId?.trim() ?? "";
+      if (value) {
+        await options.credentialService.save(LINKED_PROVIDER_KEY, value);
+      } else {
+        await options.credentialService.delete(LINKED_PROVIDER_KEY);
+      }
     },
 
     async setPanelOrigin(origin: string) {

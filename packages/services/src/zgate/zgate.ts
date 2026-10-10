@@ -11,6 +11,7 @@ import type {
   ZGateCreatedApiKey,
   ZGateEmailLoginInput,
   ZGateEmailRegisterInput,
+  ZGateModelDescriptor,
   ZGateRedeemResult,
   ZGateResult,
   ZGateSendCodeInput,
@@ -55,6 +56,18 @@ export interface IZGateService {
 
   /** 设置面板网关地址 */
   setPanelOrigin(origin: string): Promise<ZGateResult<{ origin: string }>>;
+
+  /**
+   * 拉取网关公布的可用模型清单。
+   * 用于「一键接入」时把模型列表写进 provider 配置，避免用户手填模型 ID。
+   */
+  listModels(): Promise<ZGateResult<ZGateModelDescriptor[]>>;
+
+  /** 记住「已接入的 provider ID」，避免重复一键接入时建出多份配置 */
+  getLinkedProviderId(): Promise<string | null>;
+
+  /** 记录/清除「已接入的 provider ID」 */
+  setLinkedProviderId(providerId: string | null): Promise<void>;
 }
 
 export const IZGateService = createServiceDescriptor<IZGateService>(ServiceChannels.ZGate);
