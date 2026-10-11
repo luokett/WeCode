@@ -22,6 +22,7 @@ import { ZCodeAboutLogo } from "@/components/ui/ZCodeAboutLogo.js";
 import { useOAuth } from "./hooks/useOAuth.js";
 import { useZCodeIntl } from "./i18n/IntlProvider.js";
 import { LoginApiKeyForm } from "./login/LoginApiKeyForm.js";
+import { WeCodeGateLoginForm } from "./login/WeCodeGateLoginForm.js";
 import { renderOAuthProviderIcon } from "./lib/oauthProviderIcon.js";
 import { ThemeHeroVisual } from "./openWorkspacePageThemeHero.js";
 import { useZCodeStore } from "./store/StoreProvider.js";
@@ -89,7 +90,8 @@ function LoginPanel({ active, onComplete }: LoginPanelProps) {
   const loginEntryRequest = useZCodeStore((s) => s.loginEntryRequest);
   const clearLoginEntryRequest = useZCodeStore((s) => s.clearLoginEntryRequest);
   const markLoginEntryAttemptStatus = useZCodeStore((s) => s.markLoginEntryAttemptStatus);
-  const [loginMode, setLoginMode] = useState<"providers" | "apiKey">("providers");
+  // WeCode：默认呈现网关账号登录（登录即自动接入），OAuth 渠道退为次要入口。
+  const [loginMode, setLoginMode] = useState<"wecode" | "providers" | "apiKey">("wecode");
   const wasActiveRef = useRef(active);
   const consumedLoginRequestRef = useRef<number | null>(null);
   const observedOAuthSuccessSeqRef = useRef(oauthSuccessSeq);
@@ -244,7 +246,8 @@ function LoginPanel({ active, onComplete }: LoginPanelProps) {
   ]);
 
   const resetApiKeyForm = useCallback(() => {
-    setLoginMode("providers");
+    // WeCode：表单退出后回到默认的网关登录视图
+    setLoginMode("wecode");
   }, []);
 
   useEffect(() => {
@@ -288,6 +291,14 @@ function LoginPanel({ active, onComplete }: LoginPanelProps) {
       </LoginPanelHeader>
 
       <div className="space-y-6">
+        {/* WeCode 默认视图：网关账号登录/注册（成功自动完成 provider 接入）。
+            官方 OAuth 渠道与 API Key 表单不再在欢迎屏展示，仅保留给设置页续接登录复用。 */}
+        {status === "idle" && !oauthError && loginMode === "wecode" && (
+          <WeCodeGateLoginForm
+            onComplete={() => onComplete("apiKey")}
+          />
+        )}
+
         {/* Root 层写入 oauthError（轮询/回调失败）后 effect 会把 useOAuth reset 回 idle，
             若只判断 status==="idle" 会让失败块和渠道按钮列表同屏、状态纠缠。
             失败期间统一由下方失败块接管（重新登录/取消），渠道列表等错误清掉后再回来。 */}
@@ -348,6 +359,24 @@ function LoginPanel({ active, onComplete }: LoginPanelProps) {
                   }}
                 >
                   {intl.formatMessage({ id: "login.useApiKey" })}
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="h-8 w-full text-ui-sm text-foreground-subtle"
+                  onClick={() => {
+                    setLoginMode("wecode");
+                  }}
+                >
+                  {intl.formatMessage({ id: "login.wecode.backToGate" })}
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="h-8 w-full text-ui-sm text-foreground-subtle"
+                  onClick={() => {
+                    setLoginMode("wecode");
+                  }}
+                >
+                  {intl.formatMessage({ id: "login.wecode.backToGate" })}
                 </Button>
               </div>
             ) : null}

@@ -80,6 +80,23 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
   "settings.accountVault.oauthError": "登录失败，请重试",
   "settings.accountVault.riskNotice":
     "多账号共用可能触发官方风控（阈值不公开），账号安全由使用者自行承担。本功能为手动切换，不做自动轮换。",
+
+  // 欢迎屏（网关账号登录/注册；覆盖官方 login.title/description 里的 ZCode 字样）
+  "login.title": "WeCode",
+  "login.description": "登录或注册账号，自动完成模型接入",
+  "login.wecode.emailPlaceholder": "邮箱",
+  "login.wecode.passwordPlaceholder": "密码",
+  "login.wecode.submit": "登录并接入",
+  "login.wecode.register": "注册并接入",
+  "login.wecode.loggingIn": "正在登录…",
+  "login.wecode.registering": "正在注册…",
+  "login.wecode.provisioning": "正在接入…",
+  "login.wecode.fillRequired": "请填写邮箱和密码",
+  "login.wecode.codeRequired": "请填写邮箱验证码",
+  "login.wecode.provisionFailed":
+    "自动接入未完成：{error}。可先进入应用，稍后在「设置 → 账户与充值」中一键接入。",
+  "login.wecode.enterAnyway": "直接进入应用",
+  "login.wecode.backToGate": "返回 WeCode 账号登录",
 };
 
 /** 英文文案 */
@@ -158,6 +175,23 @@ export const WECODE_MESSAGES_EN_US: Record<string, string> = {
   "settings.accountVault.oauthError": "Login failed — please retry",
   "settings.accountVault.riskNotice":
     "Sharing multiple accounts may trigger official abuse controls (thresholds undisclosed); account safety is the user's own responsibility. This feature switches manually and never rotates automatically.",
+
+  // Welcome screen (gateway account sign-in / sign-up)
+  "login.title": "WeCode",
+  "login.description": "Sign in or create an account — model access is set up automatically",
+  "login.wecode.emailPlaceholder": "Email",
+  "login.wecode.passwordPlaceholder": "Password",
+  "login.wecode.submit": "Sign in & connect",
+  "login.wecode.register": "Sign up & connect",
+  "login.wecode.loggingIn": "Signing in…",
+  "login.wecode.registering": "Creating account…",
+  "login.wecode.provisioning": "Connecting…",
+  "login.wecode.fillRequired": "Enter your email and password",
+  "login.wecode.codeRequired": "Enter the email verification code",
+  "login.wecode.provisionFailed":
+    "Auto-connect didn't finish: {error}. You can continue and use \"Account & Billing\" in Settings later.",
+  "login.wecode.enterAnyway": "Enter the app anyway",
+  "login.wecode.backToGate": "Back to WeCode sign-in",
 };
 
 /** 按语言取自有文案 */
