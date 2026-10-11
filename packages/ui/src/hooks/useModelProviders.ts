@@ -1,10 +1,11 @@
-import { useState, useCallback, useMemo, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import type { ProviderSettingsFormProvider } from "@/lib/providerSettingsFormTypes.js";
 import type { ModelConnectivityResult } from "@zcode/shared";
 import type { ProviderSettingsView } from "@zcode/services";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
 import { useProviderSettingsServiceView } from "@/hooks/useProviderSettingsView.js";
+import { resolveGateModelIds } from "@/lib/wecodeZGateProvision.js";
 import {
   projectProviderSettingsViewToFormProviders,
   resolveProviderSettingsFormProviders,
@@ -25,7 +26,7 @@ export function useModelProviders(target: {
   /** 没有本地 workspace 时展示给用户的本地化错误文案。 */
   connectivityUnavailableMessage?: string;
 }) {
-  const { providerSettingsService } = useServices();
+  const { providerSettingsService, zgateService } = useServices();
   const providerSettingsRead = useProviderSettingsServiceView(providerSettingsService);
   const providerSettingsView =
     providerSettingsRead.state.status === "ready" ? providerSettingsRead.state.view : null;
@@ -73,6 +74,61 @@ export function useModelProviders(target: {
       }
     }
   }, [commitProviderSettingsView, providerSettingsService]);
+
+  // WeCode：模型设置每次打开时，用网关密钥拉一次模型清单并同步 WeCode 供应商：
+  // 一键接入复用 openai 模板，模板预置了一批网关不提供的模型（gpt-6-astra 等），
+  // 会误导用户选择后报错。这里以网关 /v1/models 为准——多的删、缺的补。
+  const wecodeModelSyncedRef = useRef(false);
+  const providerSettingsReady = providerSettingsRead.state.status === "ready";
+  useEffect(() => {
+    if (wecodeModelSyncedRef.current) return;
+    const state = providerSettingsRead.state;
+    if (state.status !== "ready") return;
+    wecodeModelSyncedRef.current = true;
+    const currentView = state.view;
+    void (async () => {
+      try {
+        const modelsRes = await zgateService.listModels();
+        if (!modelsRes.ok) return;
+        const gatewayIds = resolveGateModelIds(modelsRes.data);
+        const gatewaySet = new Set(gatewayIds);
+        const wecodeProvider = currentView.providers.find(
+          (provider) => provider.providerName?.trim().toLowerCase() === "wecode",
+        );
+        if (!wecodeProvider) return;
+        const currentIds = new Set(wecodeProvider.models.map((model) => model.modelId));
+        let mutated = false;
+        for (const modelId of currentIds) {
+          if (gatewaySet.has(modelId)) continue;
+          const next = await providerSettingsService.deletePersonalModel(
+            wecodeProvider.providerId,
+            modelId,
+          );
+          commitProviderSettingsView(next);
+          mutated = true;
+        }
+        for (const modelId of gatewayIds) {
+          if (currentIds.has(modelId)) continue;
+          const next = await providerSettingsService.addPersonalModel(
+            wecodeProvider.providerId,
+            modelId,
+            {},
+            true,
+          );
+          commitProviderSettingsView(next);
+          mutated = true;
+        }
+        if (mutated) {
+          logger.info("[WeCode] 已按网关清单同步模型列表", {
+            added: gatewayIds.filter((id) => !currentIds.has(id)),
+            removed: [...currentIds].filter((id) => !gatewaySet.has(id)),
+          });
+        }
+      } catch (error) {
+        logger.warn("[WeCode] 同步网关模型清单失败", { error: String(error) });
+      }
+    })();
+  }, [providerSettingsReady, providerSettingsRead.state, providerSettingsService, zgateService, commitProviderSettingsView]);
 
   const saveProvider = useCallback(
     async (provider: ProviderSettingsFormProvider) => {

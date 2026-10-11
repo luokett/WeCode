@@ -12,6 +12,7 @@ import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
+import { useServices } from "@/hooks/useServices.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -79,7 +80,13 @@ function getSidebarProfileBadge(
   return formatMessage({ id: "sidebar.profile.notLoggedIn" });
 }
 
-function getAvatarFallbackText(user: UserInfo | null | undefined): string {
+function getAvatarFallbackText(
+  user: UserInfo | null | undefined,
+  isZgateUser = false,
+): string {
+  // 网关账号没有头像，邮箱/用户名首字符可能是数字（如 289877@…），
+  // 统一用品牌字母 W，避免出现以数字开头的奇怪头像。
+  if (isZgateUser) return "W";
   const source = user?.displayName?.trim() || user?.username?.trim() || "Z";
   return source[0]?.toUpperCase() ?? "Z";
 }
@@ -95,7 +102,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   onLogin,
   onLogout,
   settingsButtonMode = "settings",
-  user,
+  user: oauthUser,
   workspacePath,
   workspaceIdentity,
   workspaceRemoteSessionId,
@@ -125,6 +132,34 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
 }) {
   const { intl } = useZCodeIntl();
   const platform = usePlatform();
+  const { zgateService } = useServices();
+
+  // WeCode：网关账号登录（欢迎屏/账户面板）后，左下角应显示该账号，
+  // 而不是一直停留在「连接使用」。OAuth 未登录时回退展示网关用户。
+  const [zgateUser, setZgateUser] = useState<UserInfo | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const res = await zgateService.getAccountOverview();
+      if (cancelled) return;
+      if (res.ok && res.data?.user) {
+        const u = res.data.user;
+        setZgateUser({
+          id: u.id || "wecode",
+          username: u.email || u.username,
+          displayName: u.email || u.username,
+          avatarUrl: u.wx_avatar ?? undefined,
+        });
+      } else {
+        setZgateUser(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [zgateService]);
+
+  const user = oauthUser ?? zgateUser;
   const interfaceMode = useZCodeStore((state) => state.interfaceMode);
   const setInterfaceMode = useZCodeStore((state) => state.setInterfaceMode);
   const zoomInShortcutLabel = useShortcutCommandLabel("zoomIn");
@@ -132,7 +167,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   const resetZoomShortcutLabel = useShortcutCommandLabel("resetZoom");
   const isRestoringOAuthSession = useZCodeStore((state) => state.isRestoringOAuthSession);
   const profileBadge = getSidebarProfileBadge(user, intl.formatMessage);
-  const avatarFallbackText = getAvatarFallbackText(user);
+  const avatarFallbackText = getAvatarFallbackText(user, !oauthUser && Boolean(zgateUser));
   const avatarKey = user?.avatarUrl ?? user?.id ?? "guest";
   const showAuthRestoreLoading = !user && isRestoringOAuthSession;
   const usageSummaryState = useWorkspaceSidebarFooterUsageSummaryState({
