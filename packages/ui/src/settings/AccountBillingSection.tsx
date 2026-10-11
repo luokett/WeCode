@@ -606,6 +606,7 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
   const [note, setNote] = useState("");
   const [requests, setRequests] = useState<ZGateRechargeRequest[]>([]);
   const [payQrDataUrl, setPayQrDataUrl] = useState<string | null>(null);
+  const [qrZoomOpen, setQrZoomOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -733,25 +734,30 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
               <div className="space-y-2 rounded-lg border border-border bg-surface p-3 text-ui-sm">
                 {pay.qr_url ? (
                   <div className="flex flex-col items-center gap-1.5">
-                    <div className="rounded-lg bg-white p-2">
+                    <div className="rounded-xl bg-white p-3">
                       {payQrDataUrl ? (
                         <img
                           src={payQrDataUrl}
                           alt={intl.formatMessage({
                             id: "settings.accountBilling.rechargeQrAlt",
                           })}
-                          className="h-44 w-44 object-contain"
+                          className="size-64 cursor-zoom-in object-contain"
                           draggable={false}
+                          onClick={() => setQrZoomOpen(true)}
                         />
                       ) : (
-                        <div className="flex h-44 w-44 items-center justify-center">
+                        <div className="flex size-64 items-center justify-center">
                           <Spinner />
                         </div>
                       )}
                     </div>
-                    <div className="text-foreground-subtle">
+                    <button
+                      type="button"
+                      className="cursor-zoom-in text-foreground-subtle hover:text-foreground"
+                      onClick={() => setQrZoomOpen(true)}
+                    >
                       {intl.formatMessage({ id: "settings.accountBilling.rechargeQrHint" })}
-                    </div>
+                    </button>
                   </div>
                 ) : null}
                 {pay.wechat ? (
@@ -808,6 +814,20 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
 
         {error ? <div className="text-ui-sm text-destructive">{error}</div> : null}
         {notice ? <div className="text-ui-sm text-primary">{notice}</div> : null}
+
+        {qrZoomOpen && payQrDataUrl ? (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-6"
+            onClick={() => setQrZoomOpen(false)}
+          >
+            <img
+              src={payQrDataUrl}
+              alt={intl.formatMessage({ id: "settings.accountBilling.rechargeQrAlt" })}
+              className="max-h-[92vh] max-w-[92vw] rounded-lg bg-white object-contain p-2"
+              draggable={false}
+            />
+          </div>
+        ) : null}
 
         {requests.length > 0 ? (
           <div className="space-y-1.5">
