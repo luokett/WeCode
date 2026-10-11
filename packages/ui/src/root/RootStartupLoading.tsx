@@ -60,14 +60,16 @@ function ZCodeStartupLogo({
           values="1;0.4;1"
         />
       ) : null}
+      {/* WeCode 品牌：圆角折叠 W（与应用图标一致）。
+          官方原版为 Z.ai 的 "Z" 三段斜杠造型，品牌改造时已替换。 */}
+      <path fill="currentColor" opacity="0.3" d="M128 96 L166 190 L128 190 Z" />
       <path
-        fill="currentColor"
-        d="M134.4 0.130152L116.48 25.6022C113.665 29.5699 109.054 32.0019 104.064 32.0019H6.3999V0C6.3999 0.130149 134.4 0.130152 134.4 0.130152Z"
-      />
-      <path fill="currentColor" d="M256 0.130127L102.401 217.732H0L153.599 0.130127H256Z" />
-      <path
-        fill="currentColor"
-        d="M121.601 217.732L139.65 192.134C142.465 188.166 147.076 185.734 152.067 185.734H249.604V217.736H121.601V217.732Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="46"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        d="M40 30 L92 190 L128 96 L164 190 L216 30"
       />
     </svg>
   );
