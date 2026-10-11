@@ -41,6 +41,17 @@ type Mode = "login" | "register";
 /** 验证码重发冷却（与网关侧限制配合） */
 const RESEND_COOLDOWN_SECONDS = 60;
 
+/**
+ * 积分展示格式：只保留 1 位小数。
+ *
+ * 网关内部按 4 位小数记账（小额请求也能精确计费），但界面上位数太多影响观感，
+ * 所以展示统一压到 1 位。四舍五入而非截断，避免 0.96 显示成 0.9 让用户觉得少给。
+ */
+function formatCredits(value: number): string {
+  if (!Number.isFinite(value)) return "0.0";
+  return (Math.round(value * 10) / 10).toFixed(1);
+}
+
 export function AccountBillingSection() {
   const { intl } = useZCodeIntl();
   const { zgateService, providerSettingsService } = useServices();
@@ -204,7 +215,7 @@ export function AccountBillingSection() {
       setNotice(
         intl.formatMessage(
           { id: "settings.accountBilling.redeemSuccess" },
-          { amount: res.data.amount, balance: res.data.balance.toFixed(2) },
+          { amount: res.data.amount, balance: formatCredits(res.data.balance) },
         ),
       );
       await refresh();
@@ -577,13 +588,16 @@ function SignedInView({
           </div>
 
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-semibold tabular-nums">{user.balance.toFixed(2)}</span>
+            {/* 余额内部按 4 位小数记账，展示压到 1 位（位数多了影响观感）。 */}
+            <span className="text-2xl font-semibold tabular-nums">
+              {formatCredits(user.balance)}
+            </span>
             <span className="text-ui-sm text-foreground-subtle">
               {intl.formatMessage({ id: "settings.accountBilling.credits" })}
             </span>
             <span className="ml-3 text-ui-sm text-foreground-subtle">
               {intl.formatMessage({ id: "settings.accountBilling.totalSpent" })}
-              {user.total_spent.toFixed(2)}
+              {formatCredits(user.total_spent)}
             </span>
           </div>
         </CardContent>
