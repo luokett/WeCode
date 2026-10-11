@@ -14,6 +14,8 @@ import type {
   ZGateEmailLoginInput,
   ZGateEmailRegisterInput,
   ZGateModelDescriptor,
+  ZGateRechargePlans,
+  ZGateRechargeRequest,
   ZGateRedeemResult,
   ZGateResult,
   ZGateSendCodeInput,
@@ -231,6 +233,22 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
             res.data.summary ?? { requests: 0, input_tokens: 0, output_tokens: 0, cost: 0 },
         },
       };
+    },
+
+    async getRechargePlans() {
+      return call<ZGateRechargePlans>("/api/user/plans");
+    },
+
+    async submitRechargeRequest(input: { planId: string; note?: string }) {
+      return call<{ id: string }>("/api/user/recharge-requests", {
+        method: "POST",
+        body: { plan_id: input.planId.trim(), note: input.note?.trim() || null },
+      });
+    },
+
+    async listMyRechargeRequests() {
+      const res = await call<{ requests?: ZGateRechargeRequest[] }>("/api/user/recharge-requests");
+      return res.ok ? { ok: true, data: res.data.requests ?? [] } : res;
     },
 
     async redeemCode(code: string) {

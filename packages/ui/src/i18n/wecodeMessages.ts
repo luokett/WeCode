@@ -97,6 +97,23 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
     "自动接入未完成：{error}。可先进入应用，稍后在「设置 → 账户与充值」中一键接入。",
   "login.wecode.enterAnyway": "直接进入应用",
   "login.wecode.backToGate": "返回 WeCode 账号登录",
+
+  // 余额充值（半自动支付）
+  "settings.accountBilling.rechargeTitle": "余额充值",
+  "settings.accountBilling.rechargeFlow": "选择档位 → 线下转账 → 提交申请，管理员确认后积分自动到账",
+  "settings.accountBilling.rechargePlanCredits": "{credits} 积分{bonus, plural, =0 {} other {（含赠 #）}}",
+  "settings.accountBilling.rechargePayWechat": "微信收款",
+  "settings.accountBilling.rechargePayAlipay": "支付宝收款",
+  "settings.accountBilling.rechargePayName": "收款人",
+  "settings.accountBilling.rechargeNote": "转账备注（填付款账号后几位，便于核对）",
+  "settings.accountBilling.rechargeSubmit": "我已转账，提交申请",
+  "settings.accountBilling.rechargeSubmitted": "已提交申请，管理员确认后积分自动到账",
+  "settings.accountBilling.rechargePickPlan": "请先选择充值档位",
+  "settings.accountBilling.rechargePlansEmpty": "暂无可用充值档位，请联系管理员",
+  "settings.accountBilling.rechargeMyRequests": "我的充值申请",
+  "settings.accountBilling.rechargeStatusPending": "待确认",
+  "settings.accountBilling.rechargeStatusConfirmed": "已到账",
+  "settings.accountBilling.rechargeStatusRejected": "已拒绝",
 };
 
 /** 英文文案 */
@@ -192,6 +209,23 @@ export const WECODE_MESSAGES_EN_US: Record<string, string> = {
     "Auto-connect didn't finish: {error}. You can continue and use \"Account & Billing\" in Settings later.",
   "login.wecode.enterAnyway": "Enter the app anyway",
   "login.wecode.backToGate": "Back to WeCode sign-in",
+
+  // Balance recharge (manual payment)
+  "settings.accountBilling.rechargeTitle": "Top up",
+  "settings.accountBilling.rechargeFlow": "Pick a plan, transfer offline, then submit — credits arrive once the admin confirms",
+  "settings.accountBilling.rechargePlanCredits": "{credits} credits{bonus, plural, =0 {} other { (incl. # bonus)}}",
+  "settings.accountBilling.rechargePayWechat": "WeChat Pay to",
+  "settings.accountBilling.rechargePayAlipay": "Alipay to",
+  "settings.accountBilling.rechargePayName": "Account name",
+  "settings.accountBilling.rechargeNote": "Transfer note (last digits of your payment account)",
+  "settings.accountBilling.rechargeSubmit": "I have paid — submit",
+  "settings.accountBilling.rechargeSubmitted": "Submitted — credits arrive once the admin confirms",
+  "settings.accountBilling.rechargePickPlan": "Pick a recharge plan first",
+  "settings.accountBilling.rechargePlansEmpty": "No recharge plans available — contact the admin",
+  "settings.accountBilling.rechargeMyRequests": "My recharge requests",
+  "settings.accountBilling.rechargeStatusPending": "Pending",
+  "settings.accountBilling.rechargeStatusConfirmed": "Credited",
+  "settings.accountBilling.rechargeStatusRejected": "Rejected",
 };
 
 /** 按语言取自有文案 */

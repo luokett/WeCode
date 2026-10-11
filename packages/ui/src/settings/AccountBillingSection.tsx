@@ -22,7 +22,12 @@ import {
   RefreshCwIcon,
   Trash2Icon,
 } from "lucide-react";
-import type { ZGateAccountOverview, ZGateApiKey } from "@zcode/shared";
+import type {
+  ZGateAccountOverview,
+  ZGateApiKey,
+  ZGateRechargePlans,
+  ZGateRechargeRequest,
+} from "@zcode/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert.js";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
@@ -603,6 +608,8 @@ function SignedInView({
         </CardContent>
       </Card>
 
+      <WeCodeRechargeCard onBalanceChanged={onRefresh} />
+
       <Card>
         <CardContent className="space-y-2 py-4">
           <Label>{intl.formatMessage({ id: "settings.accountBilling.redeemTitle" })}</Label>
@@ -716,5 +723,232 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <Label>{label}</Label>
       {children}
     </div>
+  );
+}
+
+/**
+ * WeCode 余额充值卡片（自有组件；半自动支付流程）。
+ *
+ * 选档位 → 线下转账（展示管理员维护的收款信息）→ 提交申请 →
+ * 管理员在后台确认后积分自动到账。接口：/api/user/plans、/api/user/recharge-requests。
+ */
+function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => void }) {
+  const { intl } = useZCodeIntl();
+  const { zgateService } = useServices();
+  const [plansData, setPlansData] = useState<ZGateRechargePlans | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [requests, setRequests] = useState<ZGateRechargeRequest[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const [plansRes, reqRes] = await Promise.all([
+      zgateService.getRechargePlans(),
+      zgateService.listMyRechargeRequests(),
+    ]);
+    if (plansRes.ok) {
+      setPlansData(plansRes.data);
+      setLoadError(null);
+    } else {
+      setLoadError(plansRes.error);
+    }
+    if (reqRes.ok) setRequests(reqRes.data);
+  }, [zgateService]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const selectedPlan = plansData?.plans.find((plan) => plan.id === selectedPlanId) ?? null;
+  const pay = plansData?.manual_pay;
+
+  const handleSubmit = useCallback(async () => {
+    if (!selectedPlan) {
+      setError(intl.formatMessage({ id: "settings.accountBilling.rechargePickPlan" }));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await zgateService.submitRechargeRequest({
+        planId: selectedPlan.id,
+        note,
+      });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setNote("");
+      setNotice(intl.formatMessage({ id: "settings.accountBilling.rechargeSubmitted" }));
+      await load();
+      onBalanceChanged?.();
+    } finally {
+      setBusy(false);
+    }
+  }, [selectedPlan, note, zgateService, intl, load, onBalanceChanged]);
+
+  const statusBadge = (status: string) => {
+    if (status === "confirmed") {
+      return (
+        <Badge className="bg-primary/15 text-primary">
+          {intl.formatMessage({ id: "settings.accountBilling.rechargeStatusConfirmed" })}
+        </Badge>
+      );
+    }
+    if (status === "rejected") {
+      return (
+        <Badge variant="destructive">
+          {intl.formatMessage({ id: "settings.accountBilling.rechargeStatusRejected" })}
+        </Badge>
+      );
+    }
+    return (
+      <Badge variant="secondary">
+        {intl.formatMessage({ id: "settings.accountBilling.rechargeStatusPending" })}
+      </Badge>
+    );
+  };
+
+  return (
+    <Card>
+      <CardContent className="space-y-3 py-4">
+        <div>
+          <Label>{intl.formatMessage({ id: "settings.accountBilling.rechargeTitle" })}</Label>
+          <div className="mt-1 text-ui-sm text-foreground-subtle">
+            {intl.formatMessage({ id: "settings.accountBilling.rechargeFlow" })}
+          </div>
+        </div>
+
+        {loadError ? (
+          <div className="text-ui-sm text-destructive">{loadError}</div>
+        ) : !plansData ? (
+          <Spinner />
+        ) : plansData.plans.length === 0 ? (
+          <div className="text-ui-sm text-foreground-subtle">
+            {intl.formatMessage({ id: "settings.accountBilling.rechargePlansEmpty" })}
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {plansData.plans.map((plan) => {
+                const selected = plan.id === selectedPlanId;
+                return (
+                  <Button
+                    key={plan.id}
+                    type="button"
+                    size="sm"
+                    variant={selected ? "default" : "outline"}
+                    disabled={busy}
+                    onClick={() => {
+                      setSelectedPlanId(plan.id);
+                      setError(null);
+                      setNotice(null);
+                    }}
+                    className="flex-col items-start gap-0.5 py-2"
+                  >
+                    <span className="font-semibold">
+                      {"¥"}
+                      {(plan.amount_cents / 100).toFixed(0)}
+                    </span>
+                    <span className="text-ui-sm font-normal">
+                      {intl.formatMessage(
+                        { id: "settings.accountBilling.rechargePlanCredits" },
+                        { credits: plan.credits, bonus: plan.bonus },
+                      )}
+                    </span>
+                  </Button>
+                );
+              })}
+            </div>
+
+            {selectedPlan && pay ? (
+              <div className="space-y-1.5 rounded-lg border border-border bg-surface p-3 text-ui-sm">
+                {pay.wechat ? (
+                  <div>
+                    <span className="text-foreground-subtle">
+                      {intl.formatMessage({ id: "settings.accountBilling.rechargePayWechat" })}
+                      {"："}
+                    </span>
+                    <span className="font-medium">{pay.wechat}</span>
+                  </div>
+                ) : null}
+                {pay.alipay ? (
+                  <div>
+                    <span className="text-foreground-subtle">
+                      {intl.formatMessage({ id: "settings.accountBilling.rechargePayAlipay" })}
+                      {"："}
+                    </span>
+                    <span className="font-medium">{pay.alipay}</span>
+                  </div>
+                ) : null}
+                {pay.account_name ? (
+                  <div>
+                    <span className="text-foreground-subtle">
+                      {intl.formatMessage({ id: "settings.accountBilling.rechargePayName" })}
+                      {"："}
+                    </span>
+                    <span className="font-medium">{pay.account_name}</span>
+                  </div>
+                ) : null}
+                {pay.instructions ? (
+                  <div className="text-foreground-subtle">{pay.instructions}</div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {selectedPlan ? (
+              <div className="flex items-center gap-2">
+                <Input
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder={intl.formatMessage({ id: "settings.accountBilling.rechargeNote" })}
+                />
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void handleSubmit()}
+                  className="shrink-0"
+                >
+                  {busy ? <Spinner /> : null}
+                  {intl.formatMessage({ id: "settings.accountBilling.rechargeSubmit" })}
+                </Button>
+              </div>
+            ) : null}
+          </>
+        )}
+
+        {error ? <div className="text-ui-sm text-destructive">{error}</div> : null}
+        {notice ? <div className="text-ui-sm text-primary">{notice}</div> : null}
+
+        {requests.length > 0 ? (
+          <div className="space-y-1.5">
+            <div className="text-ui-sm text-foreground-subtle">
+              {intl.formatMessage({ id: "settings.accountBilling.rechargeMyRequests" })}
+            </div>
+            {requests.slice(0, 5).map((request) => (
+              <div key={request.id} className="flex flex-wrap items-center gap-2 text-ui-sm">
+                <span className="font-medium">
+                  {"¥"}
+                  {(request.amount_cents / 100).toFixed(0)}
+                </span>
+                <span className="text-foreground-subtle">
+                  {"→ "}
+                  {request.credits}
+                  {intl.formatMessage({ id: "settings.accountBilling.credits" })}
+                </span>
+                {statusBadge(request.status)}
+                {request.status === "rejected" && request.admin_note ? (
+                  <span className="text-foreground-subtle">{request.admin_note}</span>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }

@@ -12,6 +12,8 @@ import type {
   ZGateEmailLoginInput,
   ZGateEmailRegisterInput,
   ZGateModelDescriptor,
+  ZGateRechargePlans,
+  ZGateRechargeRequest,
   ZGateRedeemResult,
   ZGateResult,
   ZGateSendCodeInput,
@@ -38,6 +40,15 @@ export interface IZGateService {
 
   /** 兑换码充值 */
   redeemCode(code: string): Promise<ZGateResult<ZGateRedeemResult>>;
+
+  /** 充值档位与收款信息（半自动支付） */
+  getRechargePlans(): Promise<ZGateResult<ZGateRechargePlans>>;
+
+  /** 提交充值申请（线下转账后；管理员确认后积分到账） */
+  submitRechargeRequest(input: { planId: string; note?: string }): Promise<ZGateResult<{ id: string }>>;
+
+  /** 我的充值申请列表 */
+  listMyRechargeRequests(): Promise<ZGateResult<ZGateRechargeRequest[]>>;
 
   /** 密钥列表 */
   listApiKeys(): Promise<ZGateResult<ZGateApiKey[]>>;

@@ -63,6 +63,43 @@ export interface ZGateRedeemResult {
   balance: number;
 }
 
+/** 充值档位（管理员后台可改；1 元 = 100 积分 + 每笔赠送） */
+export interface ZGateRechargePlan {
+  id: string;
+  amount_cents: number;
+  credits: number;
+  bonus: number;
+}
+
+/** 半自动支付收款信息（管理员在后台维护） */
+export interface ZGateManualPayInfo {
+  enabled: boolean;
+  wechat: string;
+  alipay: string;
+  account_name: string;
+  instructions: string;
+}
+
+/** 充值档位 + 收款信息（/api/user/plans 返回） */
+export interface ZGateRechargePlans {
+  plans: ZGateRechargePlan[];
+  manual_pay: ZGateManualPayInfo;
+}
+
+/** 用户提交的充值申请（线下转账 → 管理员确认到账） */
+export interface ZGateRechargeRequest {
+  id: string;
+  plan_id?: string | null;
+  amount_cents: number;
+  credits: number;
+  /** pending | confirmed | rejected */
+  status: string;
+  user_note?: string | null;
+  admin_note?: string | null;
+  created_at?: number;
+  settled_at?: number | null;
+}
+
 /** 网关登录方式（用于面板按实际配置渲染） */
 export interface ZGateAuthMethods {
   email_enabled: boolean;
