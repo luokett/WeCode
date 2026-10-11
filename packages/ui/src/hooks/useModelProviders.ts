@@ -5,7 +5,7 @@ import type { ProviderSettingsView } from "@zcode/services";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
 import { useProviderSettingsServiceView } from "@/hooks/useProviderSettingsView.js";
-import { resolveGateModelIds } from "@/lib/wecodeZGateProvision.js";
+import { ensureWeCodeGatewayModels, getWeCodeGatewayModelIds } from "@/lib/wecodeZGateProvision.js";
 import {
   projectProviderSettingsViewToFormProviders,
   resolveProviderSettingsFormProviders,
@@ -16,12 +16,6 @@ import { persistPersonalProviderDeletion } from "@/lib/providerPersonalPersisten
 import { persistPersonalProvider } from "@/lib/providerPersonalSave.js";
 import type { ProviderOrderView } from "@/lib/modelProviderOrdering.js";
 
-// ── WeCode 网关模型清单缓存（模块级，跨组件挂载持久）─────────────────────────
-// 放模块级而不是组件 state：ModelProviderSection 每次挂载都会重置 state，
-// 若过滤依据被重置为 null，列表会闪回未过滤状态（用户实测"反复跳"的根源）。
-let wecodeGatewayModelCache: ReadonlySet<string> | null = null;
-let wecodeGatewayFetchedAt = 0;
-const WECODE_SYNC_TTL_MS = 60_000;
 
 export function useModelProviders(target: {
   workspacePath: string;
@@ -43,11 +37,12 @@ export function useModelProviders(target: {
       resolveProviderSettingsFormProviders({ view: providerSettingsView }).map((provider) => {
         // WeCode：按网关清单过滤模型列表 —— 网站没有的模型不显示。
         // 清单从未拉到（首次打开且离线）时不过滤，避免列表全空。
-        if (!wecodeGatewayModelCache) return provider;
+        const gatewayIds = getWeCodeGatewayModelIds();
+        if (!gatewayIds) return provider;
         if (provider.providerName?.trim().toLowerCase() !== "wecode") return provider;
         return {
           ...provider,
-          models: provider.models.filter((model) => wecodeGatewayModelCache!.has(model.modelId)),
+          models: provider.models.filter((model) => gatewayIds.has(model.modelId)),
         };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- wecodeGatewayVersion 仅用于感知模块级缓存更新
@@ -107,17 +102,10 @@ export function useModelProviders(target: {
     const currentView = providerSettingsRead.state.status === "ready" ? providerSettingsRead.state.view : null;
     void (async () => {
       try {
-        const cached = wecodeGatewayModelCache && Date.now() - wecodeGatewayFetchedAt < WECODE_SYNC_TTL_MS;
-        if (cached) {
-          setWecodeGatewayVersion((v) => v + 1);
-          return;
-        }
-        const modelsRes = await zgateService.listModels();
-        if (!modelsRes.ok) return;
-        const gatewayIds = resolveGateModelIds(modelsRes.data);
-        wecodeGatewayModelCache = new Set(gatewayIds);
-        wecodeGatewayFetchedAt = Date.now();
+        const ids = await ensureWeCodeGatewayModels(zgateService);
+        if (!ids) return;
         setWecodeGatewayVersion((v) => v + 1);
+        const gatewayIds = [...ids];
         // 仅补齐：网关有、本地供应商模型列表里没有的（模板目录模型靠过滤隐藏）
         const wecodeProvider = currentView?.providers.find(
           (provider) => provider.providerName?.trim().toLowerCase() === "wecode",

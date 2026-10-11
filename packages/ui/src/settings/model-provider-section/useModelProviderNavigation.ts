@@ -178,8 +178,29 @@ export function useModelProviderNavigation({
   );
 
   const navigationGroups = useMemo<ModelProviderNavGroup[]>(() => {
-    const groups: ModelProviderNavGroup[] = [
-      {
+    // WeCode 产品化调整（自有逻辑；跟进官方更新时保留）：
+    // 1. 智谱系预设组（Z.ai / Start Plan）不对用户展示——我们的用户没有这些账号；
+    //    官方数据与连接逻辑全部保留，仅导航不渲染。
+    // 2. WeCode 供应商归入独立「WeCode」分组，不混入「自定义供应商」。
+    // 3. 「自定义供应商」分组没有其他供应商时不渲染（初始为空）。
+    const WECODE_HIDE_PRESET_GROUP = true;
+    const isWeCodeProvider = (provider: ProviderSettingsFormProvider): boolean =>
+      getProviderFormLabel(provider).trim().toLowerCase() === "wecode";
+    const wecodeCustomProviders = customProviders.filter((provider) => isWeCodeProvider(provider));
+    const otherCustomProviders = customProviders.filter((provider) => !isWeCodeProvider(provider));
+
+    const customItems = (providers: ProviderSettingsFormProvider[]) =>
+      providers.map((provider) => ({
+        key: createCustomProviderNodeKey(provider.providerId),
+        type: "custom" as const,
+        label: getProviderFormLabel(provider),
+        provider,
+        statusActive: provider.executable === true,
+      }));
+
+    const groups: ModelProviderNavGroup[] = [];
+    if (!WECODE_HIDE_PRESET_GROUP) {
+      groups.push({
         id: "preset",
         title: intl.formatMessage({ id: "settings.modelProvider.presetTitle" }),
         items: [
@@ -209,19 +230,20 @@ export function useModelProviderNavigation({
           }),
           ...codingPlanItems.filter((item) => isStartPlanModelProviderId(item.presetId)),
         ],
-      },
-      {
+      });
+    }
+    groups.push({
+      id: "wecode",
+      title: "WeCode",
+      items: customItems(wecodeCustomProviders),
+    });
+    if (otherCustomProviders.length > 0) {
+      groups.push({
         id: "custom",
         title: intl.formatMessage({ id: "settings.modelProvider.customTitle" }),
-        items: customProviders.map((provider) => ({
-          key: createCustomProviderNodeKey(provider.providerId),
-          type: "custom" as const,
-          label: getProviderFormLabel(provider),
-          provider,
-          statusActive: provider.executable === true,
-        })),
-      },
-    ];
+        items: customItems(otherCustomProviders),
+      });
+    }
 
     return groups;
   }, [
@@ -477,6 +499,13 @@ function pickInitialConnectionNavigationItem(
     Exclude<ModelProviderNavGroup["items"][number], { type: "codingPlanLoading" }>
   >,
 ): Exclude<ModelProviderNavGroup["items"][number], { type: "codingPlanLoading" }> | null {
+  // WeCode：默认选中 WeCode 供应商（智谱系预设入口已隐藏，产品以 WeCode 为主）。
+  const wecodeItem = selectableNavigationItems.find(
+    (item) => item.type === "custom" && item.label.trim().toLowerCase() === "wecode",
+  );
+  if (wecodeItem) {
+    return wecodeItem;
+  }
   const planItems = selectableNavigationItems.filter(isPlanConnectionNavigationItem);
   const personalCodingPlanItem = planItems.find(
     (item) =>

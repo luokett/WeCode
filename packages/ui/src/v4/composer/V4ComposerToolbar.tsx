@@ -73,6 +73,11 @@ import {
 import { useToolbarConfigOptions } from "@/hooks/useZCodeConfig.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
+  ensureWeCodeGatewayModels,
+  filterModelSelectionViewForWeCode,
+} from "@/lib/wecodeZGateProvision.js";
+import { useServices } from "@/hooks/useServices.js";
+import {
   createCodingPlanFunnelContext,
   resolveCodingPlanEntryPlanState,
 } from "@/lib/codingPlanFunnelTelemetry.js";
@@ -383,6 +388,21 @@ function V4ComposerModelControlsImpl({
 }: V4ComposerToolbarProps) {
   const { intl, locale } = useZCodeIntl();
   const { openCodingPlanUpgrade } = useCodingPlanUpgradeDialog();
+  const { zgateService } = useServices();
+  // WeCode：拉一次网关模型清单（TTL 1 分钟），让会话选择器的过滤在
+  // 从未打开过模型设置的情况下也能生效。清单到达后强制重算菜单。
+  const [wecodeGatewayTick, setWecodeGatewayTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    void ensureWeCodeGatewayModels(zgateService)
+      .then((ids) => {
+        if (!cancelled && ids) setWecodeGatewayTick((v) => v + 1);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [zgateService]);
   const displayProvider = provider ?? ZCODE_AGENT_PROVIDER;
   // 配置面读取：workspace 缺省目录（taskId=null），不读旧会话态。
   const { error: configOptionsError } = useToolbarConfigOptions(
@@ -731,7 +751,9 @@ function V4ComposerModelControlsImpl({
 
   const modelSelectGroups = useMemo<ModelSelectGroup[]>(() => {
     if (!modelSelectionView) return [];
-    return buildRegistryModelSelectGroups(displayProvider, modelSelectionView, {
+    // WeCode：会话选择器同样按网关清单过滤——网站没有的模型不出现在菜单里。
+    const filteredView = filterModelSelectionViewForWeCode(modelSelectionView);
+    return buildRegistryModelSelectGroups(displayProvider, filteredView, {
       apiKeyLabel: intl.formatMessage({ id: "settings.modelProvider.apiKey" }),
       apiKeyBadgeLabel: intl.formatMessage({
         id: "settings.modelProvider.connectionMode.apiKeyBadge",
@@ -755,7 +777,8 @@ function V4ComposerModelControlsImpl({
         id: "settings.modelProvider.connectionMode.teamPlan",
       }),
     });
-  }, [displayProvider, intl, modelSelectionView]);
+  // wecodeGatewayTick：网关清单异步到达后强制重算菜单（清单在模块级缓存里）。
+  }, [displayProvider, intl, modelSelectionView, wecodeGatewayTick]);
 
   // 修复：恢复「管理模型」入口（老版 onManageModels = 打开设置页并定位模型供应商区）。
   const handleOpenModelProviderSettings = useCallback(() => {

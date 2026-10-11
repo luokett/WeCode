@@ -116,3 +116,51 @@ export async function linkZGateProvider(
 
   return { providerId, modelCount: modelIds.length };
 }
+
+// ── 网关模型清单缓存（模块级，跨组件挂载持久）───────────────────────────────
+// WeCode 供应商继承 openai 模板的内置模型目录，其中不少模型网关并不提供。
+// 模型设置页与会话模型选择器都以这份清单为准做过滤（网站没有的不显示）。
+//
+// ⚠ 必须放模块级：放组件 state 的话，组件重挂载会重置为 null，
+//   列表会在过滤前后反复横跳（已踩坑）。
+let wecodeGatewayModelIdsCache: ReadonlySet<string> | null = null;
+let wecodeGatewayFetchedAt = 0;
+const WECODE_SYNC_TTL_MS = 60_000;
+
+/** 最近一次同步到的网关模型 ID 集合；从未同步成功时为 null（调用方应跳过过滤）。 */
+export function getWeCodeGatewayModelIds(): ReadonlySet<string> | null {
+  return wecodeGatewayModelIdsCache;
+}
+
+/**
+ * 拉取（带 1 分钟 TTL）网关模型清单并更新缓存。
+ * 失败时保留旧缓存，返回值可能为 null（调用方跳过过滤）。
+ */
+export async function ensureWeCodeGatewayModels(
+  zgateService: { listModels(): Promise<{ ok: boolean; data?: unknown; error?: string }> },
+): Promise<ReadonlySet<string> | null> {
+  if (wecodeGatewayModelIdsCache && Date.now() - wecodeGatewayFetchedAt < WECODE_SYNC_TTL_MS) {
+    return wecodeGatewayModelIdsCache;
+  }
+  const res = await zgateService.listModels();
+  if (!res.ok) return wecodeGatewayModelIdsCache;
+  wecodeGatewayModelIdsCache = new Set(resolveGateModelIds(res.data as ZGateModelDescriptor[]));
+  wecodeGatewayFetchedAt = Date.now();
+  return wecodeGatewayModelIdsCache;
+}
+
+/** 按网关清单过滤 ModelSelectionView 中 WeCode 供应商的模型（未同步到清单时原样返回）。 */
+export function filterModelSelectionViewForWeCode<T extends {
+  providers: readonly { providerName?: string | null; models: readonly { modelId: string }[] }[];
+}>(view: T): T {
+  const ids = wecodeGatewayModelIdsCache;
+  if (!ids) return view;
+  return {
+    ...view,
+    providers: view.providers.map((provider) =>
+      provider.providerName?.trim().toLowerCase() === "wecode"
+        ? { ...provider, models: provider.models.filter((model) => ids.has(model.modelId)) }
+        : provider,
+    ),
+  };
+}
