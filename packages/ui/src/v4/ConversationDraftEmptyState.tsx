@@ -5,7 +5,9 @@
  * 手机远控复用同一组件，但继续保留 20px 紧凑标题；桌面草稿首页才按标题自身宽度适配。
  */
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
-import darkEmptyStateLogoUrl from "@/assets/Z.svg";
+// WeCode 品牌水印：素材取自主人应用图标抠出的丝带 W（深浅两版）。
+import darkEmptyStateLogoUrl from "@/assets/wecode-w-light.png";
+import lightEmptyStateLogoUrl from "@/assets/wecode-w-dark.png";
 import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
@@ -210,40 +212,34 @@ export function ConversationDraftEmptyState({ className }: { className?: string 
 }
 
 function ZCodeEmptyStateLogo({ className }: { className?: string }) {
+  // WeCode 品牌：深浅两版水印都用应用图标抠出的丝带 W（深色主题用浅色 W，
+  // 浅色主题用深色 W）；官方原版为 Z.ai 的 "Z" 水印。渐隐遮罩保持原交互。
+  const maskStyle = {
+    WebkitMaskImage: "linear-gradient(to bottom, black 0%, transparent 70%, transparent 100%)",
+    maskImage: "linear-gradient(to bottom, black 0%, transparent 70%, transparent 100%)",
+    WebkitMaskRepeat: "no-repeat",
+    maskRepeat: "no-repeat",
+    WebkitMaskSize: "100% 100%",
+    maskSize: "100% 100%",
+  } as const;
   return (
     <>
-      {/* 夜间资源已自带渐变和透明度，公共容器叠加遮罩会让它重复变淡；渐隐效果只属于浅色线框。*/}
-      <svg
-        aria-hidden="true"
-        className={cn(
-          className,
-          "opacity-70 dark:hidden",
-          "[-webkit-mask-image:linear-gradient(to_bottom,black_0%,transparent_70%,transparent_100%)]",
-          "[-webkit-mask-repeat:no-repeat] [-webkit-mask-size:100%_100%]",
-          "[mask-image:linear-gradient(to_bottom,black_0%,transparent_70%,transparent_100%)]",
-          "[mask-repeat:no-repeat] [mask-size:100%_100%]",
-        )}
-        width="400"
-        height="320"
-        viewBox="0 0 400 320"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <path
-          d="M64 40 L140 280 L200 120 L260 280 L336 40"
-          stroke="currentColor"
-          strokeWidth="34"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-      </svg>
-      {/* 深色资源包含专用渐变与模糊效果，不能通过 currentColor 复刻；主题类保证两套 Logo 互斥显示。 */}
       <img
         aria-hidden="true"
-        className={cn(className, "hidden dark:block")}
+        className={cn(className, "object-contain opacity-70 dark:hidden")}
+        style={maskStyle}
+        src={lightEmptyStateLogoUrl}
+        alt=""
+        draggable={false}
+      />
+      <img
+        aria-hidden="true"
+        className={cn(className, "hidden object-contain dark:block")}
         data-v4-draft-logo="dark"
+        style={maskStyle}
         src={darkEmptyStateLogoUrl}
         alt=""
+        draggable={false}
       />
     </>
   );

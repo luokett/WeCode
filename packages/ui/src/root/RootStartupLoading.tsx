@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/components/lib/utils.js";
+import wecodeWUrl from "@/assets/wecode-w-light.png";
 
 interface RootStartupLoadingProps {
   label: string;
@@ -40,37 +41,16 @@ function ZCodeStartupLogo({
   className?: string;
   animated?: boolean;
 }) {
+  // WeCode 品牌：素材取自主人应用图标抠出的渐变丝带 W（与图标完全一致）。
+  // 官方原版为 Z.ai 的 "Z" 三段斜杠 SVG；呼吸动画通过外层 opacity 过渡保留。
   return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width="118"
-      height="100"
-      fill="none"
-      viewBox="0 0 256 218"
-      className={cn("shrink-0 text-current", className)}
+    <img
+      src={wecodeWUrl}
+      alt=""
       aria-hidden="true"
-      focusable="false"
-    >
-      {animated ? (
-        <animate
-          attributeName="opacity"
-          begin="3s"
-          dur="1.8s"
-          repeatCount="indefinite"
-          values="1;0.4;1"
-        />
-      ) : null}
-      {/* WeCode 品牌：圆角折叠 W（与应用图标一致）。
-          官方原版为 Z.ai 的 "Z" 三段斜杠造型，品牌改造时已替换。 */}
-      <path fill="currentColor" opacity="0.3" d="M128 96 L166 190 L128 190 Z" />
-      <path
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="46"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        d="M40 30 L92 190 L128 96 L164 190 L216 30"
-      />
-    </svg>
+      draggable={false}
+      className={cn("shrink-0 select-none", className)}
+      style={animated ? { animation: "wecode-logo-breath 1.8s ease-in-out 3s infinite" } : undefined}
+    />
   );
 }

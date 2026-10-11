@@ -1,5 +1,5 @@
 import { cn } from "@/components/lib/utils.js";
-import zaiLogoUrl from "@/assets/provider-icons/logo-wecode.svg";
+import wecodeLogoUrl from "@/assets/wecode-icon.png";
 
 export function WindowsTopLeftLogo({
   className,
@@ -20,7 +20,7 @@ export function WindowsTopLeftLogo({
       )}
     >
       <img
-        src={zaiLogoUrl}
+        src={wecodeLogoUrl}
         alt="WeCode"
         className={cn("pointer-events-none size-5 select-none", imageClassName)}
         draggable={false}

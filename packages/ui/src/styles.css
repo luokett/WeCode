@@ -2051,3 +2051,14 @@ body {
 .prompt-mention[data-mention-category="plugins"]::before {
   border-radius: var(--radius-sm);
 }
+
+/* WeCode 品牌 logo 呼吸动画（启动加载页）；官方 SVG <animate> 的 CSS 等价实现。 */
+@keyframes wecode-logo-breath {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}

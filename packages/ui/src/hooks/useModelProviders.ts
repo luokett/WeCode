@@ -30,12 +30,22 @@ export function useModelProviders(target: {
   const providerSettingsRead = useProviderSettingsServiceView(providerSettingsService);
   const providerSettingsView =
     providerSettingsRead.state.status === "ready" ? providerSettingsRead.state.view : null;
+  const [wecodeGatewayModelIds, setWecodeGatewayModelIds] = useState<ReadonlySet<string> | null>(
+    null,
+  );
   const effectiveModelProviders = useMemo(
     () =>
-      resolveProviderSettingsFormProviders({
-        view: providerSettingsView,
+      resolveProviderSettingsFormProviders({ view: providerSettingsView }).map((provider) => {
+        // WeCode：同步成功后按网关清单过滤模型列表 —— 网站没有的模型不显示。
+        // 拉取失败时 wecodeGatewayModelIds 为 null，不过滤（避免离线时列表全空）。
+        if (!wecodeGatewayModelIds) return provider;
+        if (provider.providerName?.trim().toLowerCase() !== "wecode") return provider;
+        return {
+          ...provider,
+          models: provider.models.filter((model) => wecodeGatewayModelIds.has(model.modelId)),
+        };
       }),
-    [providerSettingsView],
+    [providerSettingsView, wecodeGatewayModelIds],
   );
   const providerOrdering = useMemo(
     () =>
@@ -76,8 +86,9 @@ export function useModelProviders(target: {
   }, [commitProviderSettingsView, providerSettingsService]);
 
   // WeCode：模型设置每次打开时，用网关密钥拉一次模型清单并同步 WeCode 供应商：
-  // 一键接入复用 openai 模板，模板预置了一批网关不提供的模型（gpt-6-astra 等），
-  // 会误导用户选择后报错。这里以网关 /v1/models 为准——多的删、缺的补。
+  // 一键接入复用 openai 模板，模板目录自带一批网关不提供的模型（gpt-6-astra 等），
+  // 会误导用户选择后报错。这里以网关 /v1/models 为准——多的删、缺的补，
+  // 并把清单记下来供投影层过滤（模板目录模型无法删除，只能过滤展示）。
   const wecodeModelSyncedRef = useRef(false);
   const providerSettingsReady = providerSettingsRead.state.status === "ready";
   useEffect(() => {
@@ -92,6 +103,7 @@ export function useModelProviders(target: {
         if (!modelsRes.ok) return;
         const gatewayIds = resolveGateModelIds(modelsRes.data);
         const gatewaySet = new Set(gatewayIds);
+        setWecodeGatewayModelIds(gatewaySet);
         const wecodeProvider = currentView.providers.find(
           (provider) => provider.providerName?.trim().toLowerCase() === "wecode",
         );
