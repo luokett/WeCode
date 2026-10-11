@@ -251,6 +251,45 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
       return res.ok ? { ok: true, data: res.data.requests ?? [] } : res;
     },
 
+    async getPayQrDataUrl() {
+      // 收款码接口要求登录（防外站盗链），<img> 直连带不了鉴权头，
+      // 所以在 host 侧带 token 拉图片并转成 data URL 交给渲染层。
+      const token = await readToken();
+      if (!token) return { ok: false, error: "未登录" };
+      const origin = await resolveOrigin();
+      try {
+        const response = await options.apiClient.request(`${origin}/api/user/pay-qr`, {
+          method: "GET",
+          headers: { authorization: `Bearer ${token}` },
+          timeoutMs: REQUEST_TIMEOUT_MS,
+        });
+        if (!response.ok) {
+          const text = await response.text();
+          let message = `HTTP ${response.status}`;
+          try {
+            const parsed = JSON.parse(text);
+            if (parsed && typeof parsed.error === "string") message = parsed.error;
+          } catch {
+            /* 非 JSON 错误体，保留状态码文案 */
+          }
+          return { ok: false, error: message };
+        }
+        const mime = response.headers.get("content-type") ?? "image/png";
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        let binary = "";
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+        }
+        return { ok: true, data: `data:${mime};base64,${btoa(binary)}` };
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : String(error);
+        log.warn(undefined, "拉取收款码失败", { message });
+        return { ok: false, error: message };
+      }
+    },
+
     async redeemCode(code: string) {
       return call<ZGateRedeemResult>("/api/user/redeem", {
         method: "POST",

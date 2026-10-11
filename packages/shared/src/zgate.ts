@@ -74,10 +74,13 @@ export interface ZGateRechargePlan {
 /** 半自动支付收款信息（管理员在后台维护） */
 export interface ZGateManualPayInfo {
   enabled: boolean;
-  wechat: string;
-  alipay: string;
-  account_name: string;
-  instructions: string;
+  /** 文字版收款账号（旧版字段，可能缺省） */
+  wechat?: string;
+  alipay?: string;
+  account_name?: string;
+  instructions?: string;
+  /** 收款码图片地址（需携带 token 请求，App 侧转 data URL 展示） */
+  qr_url?: string | null;
 }
 
 /** 充值档位 + 收款信息（/api/user/plans 返回） */

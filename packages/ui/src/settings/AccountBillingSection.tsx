@@ -605,6 +605,7 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
   const [amountYuan, setAmountYuan] = useState("");
   const [note, setNote] = useState("");
   const [requests, setRequests] = useState<ZGateRechargeRequest[]>([]);
+  const [payQrDataUrl, setPayQrDataUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -617,6 +618,13 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
     if (plansRes.ok) {
       setPlansData(plansRes.data);
       setLoadError(null);
+      // 收款码图片接口需要鉴权，host 侧转成 data URL 后展示
+      if (plansRes.data.manual_pay?.qr_url) {
+        const qrRes = await zgateService.getPayQrDataUrl();
+        setPayQrDataUrl(qrRes.ok ? qrRes.data : null);
+      } else {
+        setPayQrDataUrl(null);
+      }
     } else {
       setLoadError(plansRes.error);
     }
@@ -722,7 +730,30 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
             </div>
 
             {pay ? (
-              <div className="space-y-1.5 rounded-lg border border-border bg-surface p-3 text-ui-sm">
+              <div className="space-y-2 rounded-lg border border-border bg-surface p-3 text-ui-sm">
+                {pay.qr_url ? (
+                  <div className="flex flex-col items-center gap-1.5">
+                    <div className="rounded-lg bg-white p-2">
+                      {payQrDataUrl ? (
+                        <img
+                          src={payQrDataUrl}
+                          alt={intl.formatMessage({
+                            id: "settings.accountBilling.rechargeQrAlt",
+                          })}
+                          className="h-44 w-44 object-contain"
+                          draggable={false}
+                        />
+                      ) : (
+                        <div className="flex h-44 w-44 items-center justify-center">
+                          <Spinner />
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-foreground-subtle">
+                      {intl.formatMessage({ id: "settings.accountBilling.rechargeQrHint" })}
+                    </div>
+                  </div>
+                ) : null}
                 {pay.wechat ? (
                   <div>
                     <span className="text-foreground-subtle">

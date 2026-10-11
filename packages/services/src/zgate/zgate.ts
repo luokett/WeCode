@@ -50,6 +50,9 @@ export interface IZGateService {
   /** 我的充值申请列表 */
   listMyRechargeRequests(): Promise<ZGateResult<ZGateRechargeRequest[]>>;
 
+  /** 收款码图片（带 token 拉取，返回 data URL 供 <img> 展示） */
+  getPayQrDataUrl(): Promise<ZGateResult<string>>;
+
   /** 密钥列表 */
   listApiKeys(): Promise<ZGateResult<ZGateApiKey[]>>;
 

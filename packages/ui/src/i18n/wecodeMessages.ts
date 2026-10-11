@@ -101,6 +101,8 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
   // 余额充值（半自动支付）
   "settings.accountBilling.rechargeTitle": "余额充值",
   "settings.accountBilling.rechargeFlow": "选择档位 → 线下转账 → 提交申请，管理员确认后积分自动到账",
+  "settings.accountBilling.rechargeQrHint": "扫码转账（图片仅登录用户可见）",
+  "settings.accountBilling.rechargeQrAlt": "收款码",
   "settings.accountBilling.rechargePayWechat": "微信收款",
   "settings.accountBilling.rechargePayAlipay": "支付宝收款",
   "settings.accountBilling.rechargePayName": "收款人",
@@ -214,6 +216,8 @@ export const WECODE_MESSAGES_EN_US: Record<string, string> = {
   // Balance recharge (manual payment)
   "settings.accountBilling.rechargeTitle": "Top up",
   "settings.accountBilling.rechargeFlow": "Pick a plan, transfer offline, then submit — credits arrive once the admin confirms",
+  "settings.accountBilling.rechargeQrHint": "Scan to pay (visible to signed-in users only)",
+  "settings.accountBilling.rechargeQrAlt": "Payment QR code",
   "settings.accountBilling.rechargePayWechat": "WeChat Pay to",
   "settings.accountBilling.rechargePayAlipay": "Alipay to",
   "settings.accountBilling.rechargePayName": "Account name",
