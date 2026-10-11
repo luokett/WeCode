@@ -81,15 +81,6 @@ export function AccountBillingSection() {
 
   // 兑换码与密钥
   const [redeemCode, setRedeemCode] = useState("");
-  const [keys, setKeys] = useState<ZGateApiKey[]>([]);
-  const [newKeyPlain, setNewKeyPlain] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  const loadKeys = useCallback(async () => {
-    const res = await zgateService.listApiKeys();
-    if (res.ok) setKeys(res.data);
-  }, [zgateService]);
-
   const refresh = useCallback(async () => {
     setError(null);
     const res = await zgateService.getAccountOverview();
@@ -99,10 +90,7 @@ export function AccountBillingSection() {
       return;
     }
     setOverview(res.data);
-    if (res.data) {
-      await loadKeys();
-    }
-  }, [loadKeys, zgateService]);
+  }, [zgateService]);
 
   useEffect(() => {
     void (async () => {
@@ -199,8 +187,6 @@ export function AccountBillingSection() {
   const handleLogout = useCallback(async () => {
     await zgateService.logout();
     setOverview(null);
-    setKeys([]);
-    setNewKeyPlain(null);
     setNotice(null);
     setError(null);
   }, [zgateService]);
@@ -229,29 +215,13 @@ export function AccountBillingSection() {
     }
   }, [intl, redeemCode, refresh, zgateService]);
 
-  const handleCreateKey = useCallback(async () => {
-    setError(null);
-    setBusy(true);
-    try {
-      const res = await zgateService.createApiKey("新密钥");
-      if (!res.ok) {
-        setError(res.error);
-        return;
-      }
-      setNewKeyPlain(res.data.api_key);
-      await loadKeys();
-    } finally {
-      setBusy(false);
-    }
-  }, [loadKeys, zgateService]);
-
   /**
    * 一键接入：把网关配成可用的 provider（baseUrl + 密钥 + 模型清单全自动填好）。
    *
    * 用户不必再去「模型设置」手填，这是"开箱即用"的关键一步。
    */
   const handleLinkProvider = useCallback(
-    async (apiKey: string) => {
+    async () => {
       setError(null);
       setNotice(null);
       setBusy(true);
@@ -261,12 +231,19 @@ export function AccountBillingSection() {
           setError(modelsRes.error);
           return;
         }
+        // 重新接入时旧 Key 明文不可再取，统一新建一把（与欢迎屏登录同策略），
+        // 保证接入的凭据一定有效。
+        const keyRes = await zgateService.createApiKey("重新接入");
+        if (!keyRes.ok) {
+          setError(keyRes.error);
+          return;
+        }
         // 网关地址由 host 侧提供，界面上不展示（用户无需知道也不应看到）。
         const panelOrigin = await zgateService.getPanelOrigin();
         const result = await linkZGateProvider({
           providerSettingsService,
           baseUrl: `${panelOrigin.replace(/\/+$/, "")}/v1`,
-          apiKey,
+          apiKey: keyRes.data.api_key,
           models: modelsRes.data,
           existingProviderId: linkedProviderId,
         });
@@ -293,38 +270,6 @@ export function AccountBillingSection() {
     [intl, linkedProviderId, providerSettingsService, zgateService],
   );
 
-  const handleRevokeKey = useCallback(
-    async (key: ZGateApiKey) => {
-      const confirmed = await requestAlert({
-        title: intl.formatMessage({ id: "settings.accountBilling.revokeTitle" }),
-        description: intl.formatMessage(
-          { id: "settings.accountBilling.revokeConfirm" },
-          { prefix: key.key_prefix },
-        ),
-        actionLabel: intl.formatMessage({ id: "settings.accountBilling.revokeAction" }),
-      });
-      if (!confirmed) return;
-      const res = await zgateService.revokeApiKey(key.id);
-      if (!res.ok) {
-        setError(res.error);
-        return;
-      }
-      await loadKeys();
-    },
-    [intl, loadKeys, requestAlert, zgateService],
-  );
-
-  const handleCopyKey = useCallback(async () => {
-    if (!newKeyPlain) return;
-    try {
-      await navigator.clipboard.writeText(newKeyPlain);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      /* 剪贴板不可用时用户可手动选中复制 */
-    }
-  }, [newKeyPlain]);
-
   if (booting) {
     return (
       <div className="flex items-center gap-2 text-ui-sm text-foreground-subtle">
@@ -349,18 +294,12 @@ export function AccountBillingSection() {
       {overview ? (
         <SignedInView
           overview={overview}
-          keys={keys}
-          newKeyPlain={newKeyPlain}
-          copied={copied}
           busy={busy}
           linked={linkedProviderId !== null}
           redeemCode={redeemCode}
           onRedeemCode={setRedeemCode}
           onRedeem={() => void handleRedeem()}
-          onCreateKey={() => void handleCreateKey()}
-          onLinkProvider={() => void handleLinkProvider(newKeyPlain ?? "")}
-          onRevokeKey={(key) => void handleRevokeKey(key)}
-          onCopyKey={() => void handleCopyKey()}
+          onLinkProvider={() => void handleLinkProvider()}
           onRefresh={() => void refresh()}
           onLogout={() => void handleLogout()}
         />
@@ -525,34 +464,22 @@ function AuthView({
 
 function SignedInView({
   overview,
-  keys,
-  newKeyPlain,
-  copied,
   busy,
   linked,
   redeemCode,
   onRedeemCode,
   onRedeem,
-  onCreateKey,
   onLinkProvider,
-  onRevokeKey,
-  onCopyKey,
   onRefresh,
   onLogout,
 }: {
   overview: ZGateAccountOverview;
-  keys: ZGateApiKey[];
-  newKeyPlain: string | null;
-  copied: boolean;
   busy: boolean;
   linked: boolean;
   redeemCode: string;
   onRedeemCode: (v: string) => void;
   onRedeem: () => void;
-  onCreateKey: () => void;
   onLinkProvider: () => void;
-  onRevokeKey: (key: ZGateApiKey) => void;
-  onCopyKey: () => void;
   onRefresh: () => void;
   onLogout: () => void;
 }) {
@@ -605,6 +532,27 @@ function SignedInView({
               {formatCredits(user.total_spent)}
             </span>
           </div>
+
+          {/* 模型接入状态：重新接入会自动新建密钥并重配 provider，普通用户无需理解密钥。 */}
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2">
+            <span className="min-w-0 text-ui-sm text-foreground-subtle">
+              {linked
+                ? intl.formatMessage({ id: "settings.accountBilling.linkedHint" })
+                : intl.formatMessage({ id: "settings.accountBilling.linkHint" })}
+            </span>
+            <Button
+              size="sm"
+              variant={linked ? "outline" : "default"}
+              disabled={busy}
+              onClick={onLinkProvider}
+              className="shrink-0"
+            >
+              <PlugZapIcon className="size-3.5" />
+              {intl.formatMessage({
+                id: linked ? "settings.accountBilling.relink" : "settings.accountBilling.link",
+              })}
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
@@ -629,90 +577,7 @@ function SignedInView({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardContent className="space-y-3 py-4">
-          <div className="flex items-center justify-between">
-            <Label>{intl.formatMessage({ id: "settings.accountBilling.keysTitle" })}</Label>
-            <Button size="sm" variant="outline" disabled={busy} onClick={onCreateKey}>
-              <PlusIcon className="size-3.5" />
-              {intl.formatMessage({ id: "settings.accountBilling.newKey" })}
-            </Button>
-          </div>
 
-          {newKeyPlain ? (
-            <div className="space-y-1.5 rounded-lg border border-border bg-surface p-3">
-              <div className="text-ui-sm text-foreground-subtle">
-                {intl.formatMessage({ id: "settings.accountBilling.newKeyHint" })}
-              </div>
-              <div className="flex items-center gap-2">
-                <code className="min-w-0 flex-1 truncate text-ui-sm">{newKeyPlain}</code>
-                <Button size="sm" variant="outline" onClick={onCopyKey}>
-                  {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-                  {copied
-                    ? intl.formatMessage({ id: "settings.accountBilling.copied" })
-                    : intl.formatMessage({ id: "settings.accountBilling.copy" })}
-                </Button>
-                <Button size="sm" disabled={busy} onClick={onLinkProvider}>
-                  <PlugZapIcon className="size-3.5" />
-                  {intl.formatMessage({ id: "settings.accountBilling.linkNow" })}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                variant={linked ? "outline" : "default"}
-                disabled={busy}
-                onClick={onLinkProvider}
-              >
-                <PlugZapIcon className="size-3.5" />
-                {linked
-                  ? intl.formatMessage({ id: "settings.accountBilling.relink" })
-                  : intl.formatMessage({ id: "settings.accountBilling.link" })}
-              </Button>
-              <span className="text-ui-sm text-foreground-subtle">
-                {linked
-                  ? intl.formatMessage({ id: "settings.accountBilling.linkedHint" })
-                  : intl.formatMessage({ id: "settings.accountBilling.linkHint" })}
-              </span>
-            </div>
-          )}
-
-          {keys.length === 0 ? (
-            <p className="text-ui-sm text-foreground-subtle">
-              {intl.formatMessage({ id: "settings.accountBilling.noKeys" })}
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {keys.map((key) => (
-                <div
-                  key={key.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
-                >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <code className="text-ui-sm">{key.key_prefix}…</code>
-                    <span className="truncate text-ui-sm text-foreground-subtle">
-                      {key.name ?? ""}
-                    </span>
-                    {key.status !== "active" ? (
-                      <Badge variant="outline">{key.status}</Badge>
-                    ) : null}
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => onRevokeKey(key)}
-                  >
-                    <Trash2Icon className="size-3.5" />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
     </>
   );
 }
@@ -737,7 +602,7 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
   const { zgateService } = useServices();
   const [plansData, setPlansData] = useState<ZGateRechargePlans | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [amountYuan, setAmountYuan] = useState("");
   const [note, setNote] = useState("");
   const [requests, setRequests] = useState<ZGateRechargeRequest[]>([]);
   const [busy, setBusy] = useState(false);
@@ -762,12 +627,12 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
     void load();
   }, [load]);
 
-  const selectedPlan = plansData?.plans.find((plan) => plan.id === selectedPlanId) ?? null;
   const pay = plansData?.manual_pay;
 
   const handleSubmit = useCallback(async () => {
-    if (!selectedPlan) {
-      setError(intl.formatMessage({ id: "settings.accountBilling.rechargePickPlan" }));
+    const yuan = Number(amountYuan);
+    if (!Number.isFinite(yuan) || yuan < 1) {
+      setError(intl.formatMessage({ id: "settings.accountBilling.rechargeAmountInvalid" }));
       return;
     }
     setBusy(true);
@@ -775,13 +640,14 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
     setNotice(null);
     try {
       const res = await zgateService.submitRechargeRequest({
-        planId: selectedPlan.id,
+        amountCents: Math.round(yuan * 100),
         note,
       });
       if (!res.ok) {
         setError(res.error);
         return;
       }
+      setAmountYuan("");
       setNote("");
       setNotice(intl.formatMessage({ id: "settings.accountBilling.rechargeSubmitted" }));
       await load();
@@ -789,7 +655,7 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
     } finally {
       setBusy(false);
     }
-  }, [selectedPlan, note, zgateService, intl, load, onBalanceChanged]);
+  }, [amountYuan, note, zgateService, intl, load, onBalanceChanged]);
 
   const statusBadge = (status: string) => {
     if (status === "confirmed") {
@@ -833,39 +699,29 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap gap-2">
-              {plansData.plans.map((plan) => {
-                const selected = plan.id === selectedPlanId;
-                return (
-                  <Button
-                    key={plan.id}
-                    type="button"
-                    size="sm"
-                    variant={selected ? "default" : "outline"}
-                    disabled={busy}
-                    onClick={() => {
-                      setSelectedPlanId(plan.id);
-                      setError(null);
-                      setNotice(null);
-                    }}
-                    className="flex-col items-start gap-0.5 py-2"
-                  >
-                    <span className="font-semibold">
-                      {"¥"}
-                      {(plan.amount_cents / 100).toFixed(0)}
-                    </span>
-                    <span className="text-ui-sm font-normal">
-                      {intl.formatMessage(
-                        { id: "settings.accountBilling.rechargePlanCredits" },
-                        { credits: plan.credits, bonus: plan.bonus },
-                      )}
-                    </span>
-                  </Button>
-                );
-              })}
+            {/* 充值金额：1 元 = 100 积分，无赠送 */}
+            <div className="flex items-center gap-2">
+              <Input
+                type="number"
+                min="1"
+                step="1"
+                value={amountYuan}
+                onChange={(e) => {
+                  setAmountYuan(e.target.value);
+                  setError(null);
+                  setNotice(null);
+                }}
+                placeholder={intl.formatMessage({
+                  id: "settings.accountBilling.rechargeAmountLabel",
+                })}
+                className="max-w-40"
+              />
+              <span className="text-ui-sm text-foreground-subtle">
+                {intl.formatMessage({ id: "settings.accountBilling.rechargeAmountHint" })}
+              </span>
             </div>
 
-            {selectedPlan && pay ? (
+            {pay ? (
               <div className="space-y-1.5 rounded-lg border border-border bg-surface p-3 text-ui-sm">
                 {pay.wechat ? (
                   <div>
@@ -900,24 +756,22 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
               </div>
             ) : null}
 
-            {selectedPlan ? (
-              <div className="flex items-center gap-2">
-                <Input
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder={intl.formatMessage({ id: "settings.accountBilling.rechargeNote" })}
-                />
-                <Button
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void handleSubmit()}
-                  className="shrink-0"
-                >
-                  {busy ? <Spinner /> : null}
-                  {intl.formatMessage({ id: "settings.accountBilling.rechargeSubmit" })}
-                </Button>
-              </div>
-            ) : null}
+            <div className="flex items-center gap-2">
+              <Input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder={intl.formatMessage({ id: "settings.accountBilling.rechargeNote" })}
+              />
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => void handleSubmit()}
+                className="shrink-0"
+              >
+                {busy ? <Spinner /> : null}
+                {intl.formatMessage({ id: "settings.accountBilling.rechargeSubmit" })}
+              </Button>
+            </div>
           </>
         )}
 

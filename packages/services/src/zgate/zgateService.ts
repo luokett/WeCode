@@ -239,10 +239,10 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
       return call<ZGateRechargePlans>("/api/user/plans");
     },
 
-    async submitRechargeRequest(input: { planId: string; note?: string }) {
+    async submitRechargeRequest(input: { amountCents: number; note?: string }) {
       return call<{ id: string }>("/api/user/recharge-requests", {
         method: "POST",
-        body: { plan_id: input.planId.trim(), note: input.note?.trim() || null },
+        body: { amount_cents: Math.round(input.amountCents), note: input.note?.trim() || null },
       });
     },
 
