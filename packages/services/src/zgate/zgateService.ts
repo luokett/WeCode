@@ -53,6 +53,21 @@ class ZGateApiError extends Error {
   }
 }
 
+/**
+ * 网络层失败（host 进程 fetch 不读系统代理，偶发 fetch failed / timeout）。
+ * 这类失败必须与「凭据被服务端拒绝」区分：前者要重试且不能清登录态。
+ */
+function isNetworkFailure(message: string): boolean {
+  return /fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|aborted|timeout/i.test(
+    message,
+  );
+}
+
+/** 服务端明确否定凭据（401/403 或会话过期文案），只有这时才清本地 token。 */
+function isCredentialRejected(message: string): boolean {
+  return /401|403|未登录|会话已过期|token/i.test(message) && !isNetworkFailure(message);
+}
+
 function normalizeOrigin(raw: string | undefined): string | null {
   const trimmed = raw?.trim() ?? "";
   if (!trimmed) return null;
@@ -186,12 +201,22 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
     async getAccountOverview() {
       const token = await readToken();
       if (!token) return { ok: true, data: null };
-      const res = await call<{ user?: ZGateUser; summary?: ZGateAccountOverview["summary"] }>(
+      // 网络抖动重试：host 进程的 fetch 不读系统代理，偶发 fetch failed
+      // 会让面板误显示「未登录」，这里对网络类错误重试两次再放弃。
+      let res = await call<{ user?: ZGateUser; summary?: ZGateAccountOverview["summary"] }>(
         "/api/user/me",
       );
+      for (let attempt = 0; attempt < 2 && !res.ok; attempt += 1) {
+        if (!isNetworkFailure(res.error)) break;
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+        res = await call<{ user?: ZGateUser; summary?: ZGateAccountOverview["summary"] }>(
+          "/api/user/me",
+        );
+      }
       if (!res.ok) {
-        // 401/403 说明 token 已失效，清掉本地会话避免面板卡在伪登录态。
-        if (/401|403|未登录|token/i.test(res.error)) {
+        // 只有服务端明确否定凭据时才清本地会话；网络失败必须保留，
+        // 否则一次抖动就把用户踢成未登录态（用户实际遇到的 bug）。
+        if (isCredentialRejected(res.error)) {
           await options.credentialService.delete(ZGATE_TOKEN_KEY);
           return { ok: true, data: null };
         }

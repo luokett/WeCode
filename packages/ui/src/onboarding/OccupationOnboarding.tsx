@@ -81,7 +81,11 @@ export function OccupationOnboarding({
     loadDeviceMid,
     update,
   });
-  const onboardingVisible = requested || (needsOnboarding === true && !dismissed);
+  // WeCode：产品不需要官方职业引导（用户明确要求去掉）。
+  // 只在产品层短路可见性，官方 hook/组件保持原样，便于后续跟进官方更新。
+  const WECODE_DISABLE_ONBOARDING = true;
+  const onboardingVisible =
+    !WECODE_DISABLE_ONBOARDING && (requested || (needsOnboarding === true && !dismissed));
   const captureEnd = useOnboardingTelemetry({
     platform,
     visible:
