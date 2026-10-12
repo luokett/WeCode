@@ -206,6 +206,13 @@ export function useModelProviderNavigation({
       }));
 
     const groups: ModelProviderNavGroup[] = [];
+    // WeCode 是主供应商，永远排在第一位（主人明确要求主次关系：
+    // WeCode 在智谱之上；智谱组仅在已连账号时作为补充出现）。
+    groups.push({
+      id: "wecode",
+      title: "WeCode",
+      items: customItems(wecodeCustomProviders),
+    });
     if (!WECODE_HIDE_PRESET_GROUP) {
       groups.push({
         id: "preset",
@@ -239,11 +246,6 @@ export function useModelProviderNavigation({
         ],
       });
     }
-    groups.push({
-      id: "wecode",
-      title: "WeCode",
-      items: customItems(wecodeCustomProviders),
-    });
     if (otherCustomProviders.length > 0) {
       groups.push({
         id: "custom",
