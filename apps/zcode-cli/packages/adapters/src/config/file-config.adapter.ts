@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import type { RuntimeConfigPatch, UiLocale } from "@zcode/contracts";
 import { z } from "zod";
+import { resolveCliStorageRoot } from "../storage/cli-storage-root.js";
 import {
   CANONICAL_CUA_PLUGIN_ID,
   canonicalizePluginId,
@@ -59,7 +60,10 @@ export interface PluginRemovePatchResult {
 }
 
 const DEFAULT_CONFIG_FILE = "config.json";
-const DEFAULT_BASE_DIR = "~/.zcode/cli";
+// CLI 用户配置目录：默认 {CLI 根}（官方 ~/.zcode/cli）。桌面端可用官方 env
+// ZCODE_STORAGE_DIR 把整棵 CLI 数据挪到别的数据根，配置必须跟着走，否则设置页写入的
+// 插件/命令配置和 CLI 实际读取的会是两个文件。
+const DEFAULT_BASE_DIR = resolveCliStorageRoot();
 
 /**
  * Resolve path with ~ expansion

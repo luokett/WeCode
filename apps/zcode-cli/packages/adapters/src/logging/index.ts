@@ -3,7 +3,6 @@
 // ============================================================
 
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import type { LogContext, LogEntry, Logger, LoggerFactory, LogRedactor } from "@zcode/contracts";
 import { LogLevel, LogLevelName } from "@zcode/contracts";
@@ -23,6 +22,7 @@ import {
   toSerializableEntry,
 } from "./serialize.js";
 import { maybeThrowStorageFsFault } from "../storage/fs-fault-injection.js";
+import { resolveCliStorageRoot } from "../storage/cli-storage-root.js";
 
 export {
   LOG_CLEANUP_STARTUP_DELAY_MS,
@@ -220,7 +220,7 @@ export function createNodeLoggerFactory(options: NodeLoggerFactoryOptions = {}):
 }
 
 export function getDefaultLogDir(): string {
-  return join(homedir(), ".zcode", "cli", "log");
+  return join(resolveCliStorageRoot(), "log");
 }
 
 function getDefaultMinLevel(env: NodeJS.ProcessEnv | undefined): LogLevel {

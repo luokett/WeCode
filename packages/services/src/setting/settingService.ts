@@ -14,7 +14,7 @@ import {
 } from "@zcode/shared";
 import type { ISettingService } from "./setting.js";
 import { normalizeSettingsPatch } from "#src/setting/normalizeSettingsPatch.js";
-import { copyDataDirectory, getDataBaseDir, validateDataBaseDirTarget } from "../paths.js";
+import { copyDataDirectory, getAppConfigDir, getDataBaseDir, validateDataBaseDirTarget } from "../paths.js";
 import { isEffectiveDevelopmentNodeEnv } from "../runtime-tools/nodeEnv.js";
 import { maybeThrowInjectedFsFault } from "../fs/fsFaultInjection.js";
 import { atomicWriteText } from "../fs/atomicFileUtils.js";
@@ -53,7 +53,9 @@ function resolveUserHomeDir() {
 }
 
 function getSettingsDir() {
-  return join(resolveUserHomeDir(), ".zcode", "v2");
+  // 设置必须跟数据根走：WeCode 打包版把数据根切到 ~/.wecode 后，若这里继续按
+  // HOME/USERPROFILE 拼 ~/.zcode/v2，就会和官方 ZCode 共写同一份 setting.json。
+  return getAppConfigDir();
 }
 
 function getSettingsFile() {

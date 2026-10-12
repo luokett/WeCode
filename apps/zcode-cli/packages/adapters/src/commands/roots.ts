@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { CustomCommandRoot, CustomCommandSource } from "@zcode/contracts";
+import { resolveZCodeDataRoot } from "../storage/cli-storage-root.js";
 
 const COMMANDS_DIR = "commands";
 const GIT_MARKER = ".git";
@@ -43,7 +44,9 @@ export async function resolveDefaultCustomCommandRoots(
   }
 
   if (includeZcode) {
-    roots.push(...commandRootsForBase(home, "user", nextPriority));
+    // 用户级 `.zcode/commands` 跟数据根走（WeCode 打包版是 ~/.wecode/.zcode/commands）；
+    // 兼容目录 `~/.agents/commands` 仍在真实 HOME。
+    roots.push(...commandRootsForBase(home, "user", nextPriority, resolveZCodeDataRoot()));
   }
 
   const projectDirectories = await resolveProjectDirectories(resolvedWorkingDirectory);
@@ -95,11 +98,12 @@ function commandRootsForBase(
   baseDirectory: string,
   scope: CustomCommandRoot["scope"],
   nextPriority: () => number,
+  zcodeDir = join(baseDirectory, ZCODE_DIR),
 ): CustomCommandRoot[] {
   // 合并而不是 fallback：兼容 `.agents` 命令和原生 `.zcode` 命令需要同时可见。
   // 同一级别 `.zcode` 先扫描，命令同名时仍按“先到先赢”处理。
   return [
-    root(join(baseDirectory, ZCODE_DIR, COMMANDS_DIR), scope, "zcode", nextPriority()),
+    root(join(zcodeDir, COMMANDS_DIR), scope, "zcode", nextPriority()),
     root(join(baseDirectory, AGENTS_DIR, COMMANDS_DIR), scope, "agents", nextPriority()),
   ];
 }

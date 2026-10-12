@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, basename, join } from "node:path";
 import type {
   AgentTelemetryRuntimeOwner,
   AgentExecutionTelemetryPort,
@@ -126,7 +126,7 @@ export async function prepareModelTelemetryEnv(
   }
   const existingInstallationId = normalizeTelemetryDeviceMid(env.ZCODE_TELEMETRY_DEVICE_MID);
   const installationId =
-    existingInstallationId ?? (await resolveStandaloneDeviceMid(env.ZCODE_HOME?.trim()));
+    existingInstallationId ?? (await resolveStandaloneDeviceMid(env.ZCODE_HOME?.trim(), env));
   const preparedEnv = installationId ? { ...env, ZCODE_TELEMETRY_DEVICE_MID: installationId } : env;
 
   if (!preparingOwner && !preparedOwner) {
@@ -220,12 +220,27 @@ function normalizeTelemetryId(value: string | undefined): string | undefined {
   return normalized && TELEMETRY_ID_PATTERN.test(normalized) ? normalized : undefined;
 }
 
+/**
+ * 数据根（等价官方 `~/.zcode`）。官方 env `ZCODE_STORAGE_DIR` 能把整棵 CLI 数据挪到别的根，
+ * telemetry-state.json 必须跟着走，否则并存的两个客户端会共用一个设备指纹。
+ */
+function resolveTelemetryDataRoot(env: EnvRecord): string {
+  const configured = env.ZCODE_STORAGE_DIR?.trim();
+  if (!configured) {
+    return join(homedir(), ".zcode");
+  }
+  return basename(configured) === "cli" ? dirname(configured) : configured;
+}
+
 async function resolveStandaloneDeviceMid(
   zcodeHome: string | undefined,
+  env: EnvRecord,
 ): Promise<string | undefined> {
-  const stateFile = zcodeHome
-    ? join(zcodeHome, "v2", "telemetry-state.json")
-    : join(homedir(), ".zcode", "v2", "telemetry-state.json");
+  const stateFile = join(
+    zcodeHome?.trim() || resolveTelemetryDataRoot(env),
+    "v2",
+    "telemetry-state.json",
+  );
   const pending = pendingStandaloneDeviceMidByStateFile.get(stateFile);
   if (pending) return pending;
   const resolution = resolveStandaloneDeviceMidFromFile(stateFile);

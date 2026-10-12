@@ -60,6 +60,26 @@ export function resolveActiveWeCodeDataBaseDir(): string | null {
 }
 
 /**
+ * CLI（zcode.cjs app-server）侧的数据根环境变量。
+ *
+ * `ZCODE_DATA_BASE_DIR` 只管 services 侧的数据根，CLI 自己认的是官方 env
+ * `ZCODE_STORAGE_DIR`（`{storageRoot}/cli` 才是会话库、插件、exec、log 的落点）与
+ * `ZCODE_SESSION_DB_PATH`（会话库默认写死 `~/.zcode/cli/db/db.sqlite`）。
+ * 不注入这两个键，WeCode 的 app-server 会和官方 ZCode 共用同一个会话库，
+ * 于是两边的会话列表互相可见。
+ */
+export function resolveWeCodeCliStorageEnv(homePath: string = homedir()): Record<string, string> {
+  if (!isWeCodeDataDirIsolated()) {
+    return {};
+  }
+  const dataRoot = join(resolveWeCodeDataBaseDir(homePath), ".zcode");
+  return {
+    ZCODE_STORAGE_DIR: dataRoot,
+    ZCODE_SESSION_DB_PATH: join(dataRoot, "cli", "db", "db.sqlite"),
+  };
+}
+
+/**
  * 启动最早期的数据根引导。
  *
  * 必须早于 logger / crashReporter 建目录，也早于官方从 setting.json 读取自定义目录，

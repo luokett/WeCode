@@ -21,6 +21,7 @@ import type {
 } from "@zcode/contracts";
 import { maybeThrowStorageFsFault } from "./fs-fault-injection.js";
 
+export * from "./cli-storage-root.js";
 export * from "./session-store.js";
 
 // 内存 event store 实现已下沉到 @zcode/contracts，

@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { SkillRoot, SkillSource } from "@zcode/contracts";
+import { resolveZCodeDataRoot } from "../storage/cli-storage-root.js";
 
 const GIT_MARKER = ".git";
 const HOME_PREFIX = "~/";
@@ -43,7 +44,9 @@ export async function resolveDefaultSkillRoots(
   }
 
   if (includeZcode) {
-    roots.push(...skillRootsForBase(home, "user", nextPriority));
+    // 用户级 `.zcode/skills` 跟数据根走（WeCode 打包版是 ~/.wecode/.zcode/skills）；
+    // 兼容目录 `~/.agents/skills` 仍在真实 HOME。
+    roots.push(...skillRootsForBase(home, "user", nextPriority, resolveZCodeDataRoot()));
   }
 
   const projectDirectories = await resolveProjectSkillDirectories(resolvedWorkingDirectory);
@@ -95,11 +98,12 @@ function skillRootsForBase(
   baseDirectory: string,
   scope: SkillRoot["scope"],
   nextPriority: () => number,
+  zcodeDir = join(baseDirectory, ZCODE_DIR),
 ): SkillRoot[] {
   // 合并而不是 fallback：用户可能同时安装原生 `.zcode` skill 和兼容 `.agents` skill。
   // 同一级别仍保持 `.zcode` 优先，后续同名按 root 顺序解析。
   return [
-    root(join(baseDirectory, ZCODE_DIR, SKILLS_DIR), scope, "zcode", nextPriority()),
+    root(join(zcodeDir, SKILLS_DIR), scope, "zcode", nextPriority()),
     root(join(baseDirectory, AGENTS_DIR, SKILLS_DIR), scope, "agents", nextPriority()),
   ];
 }

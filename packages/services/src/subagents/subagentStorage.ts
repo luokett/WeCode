@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { getZCodeDataRootDir } from "../paths.js";
 
 const HOME_PREFIX = "~/";
 
@@ -49,15 +50,23 @@ async function readUserCliConfig(
   options?: SubagentStorageOptions,
 ): Promise<Record<string, unknown>> {
   try {
-    const raw = await readFile(
-      join(resolveUserHomeDir(options), ".zcode", "cli", "config.json"),
-      "utf8",
-    );
+    const raw = await readFile(join(getUserCliConfigPath(options), "config.json"), "utf8");
     const parsed = JSON.parse(raw) as unknown;
     return isObjectRecord(parsed) ? parsed : {};
   } catch {
     return {};
   }
+}
+
+/**
+ * 用户级 CLI 配置目录：跟数据根走（WeCode 打包版数据根是 `~/.wecode/.zcode`，官方是
+ * `~/.zcode`）。显式传 homeDir 时（测试注入）仍按注入的 home 拼 `.zcode/cli`。
+ */
+function getUserCliConfigPath(options?: SubagentStorageOptions): string {
+  if (options?.homeDir && options.homeDir.trim().length > 0) {
+    return join(options.homeDir, ".zcode", "cli");
+  }
+  return join(getZCodeDataRootDir(), "cli");
 }
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {

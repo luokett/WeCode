@@ -20,6 +20,7 @@ import {
 } from "@zcode/shared/workspace-hook-discovery";
 import { parseWorkspaceHookTrustStoreContent } from "@zcode/shared/workspace-hook-trust-store-file";
 import { createServiceLogger, type ServiceLogger } from "#src/logger/serviceLogger.js";
+import { getZCodeDataRootDir } from "../paths.js";
 import type { IHooksService } from "./hooks.js";
 import { atomicWriteWorkspaceHookConfig } from "./workspaceHookConfigMutation.js";
 import {
@@ -54,11 +55,12 @@ function resolveUserHomeDir(): string {
 }
 
 function getRootDir(source: SettingsDirectorySource, workspacePath?: string): string {
-  const baseDir = workspacePath ?? resolveUserHomeDir();
   if (source === "zcode") {
-    return workspacePath ? join(baseDir, ".zcode") : join(baseDir, ".zcode", "cli");
+    // 用户级 `.zcode` 配置挂在数据根下（WeCode 打包版数据根是 ~/.wecode/.zcode）；
+    // workspace 级 `.zcode` 仍属于工作目录，兼容目录（.agents/.claude）留在真实 HOME。
+    return workspacePath ? join(workspacePath, ".zcode") : join(getZCodeDataRootDir(), "cli");
   }
-  return join(baseDir, source === "agents" ? ".agents" : ".claude");
+  return join(workspacePath ?? resolveUserHomeDir(), source === "agents" ? ".agents" : ".claude");
 }
 
 function getConfigPath(source: SettingsDirectorySource, workspacePath?: string): string {

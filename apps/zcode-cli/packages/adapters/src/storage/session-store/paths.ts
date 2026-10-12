@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { maybeThrowStorageFsFault } from "../fs-fault-injection.js";
+import { resolveCliStorageRoot } from "../cli-storage-root.js";
 
 export function getDefaultSessionDbPath(): string {
-  return join(homedir(), ".zcode", "cli", "db", "db.sqlite");
+  return join(resolveCliStorageRoot(), "db", "db.sqlite");
 }
 
 export function ensureParentDir(filePath: string): void {

@@ -23,6 +23,7 @@ import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS } from "@zcode/shared";
 import type { ICommandsService } from "./commands.js";
 import { CommandFileParser, type CommandFileFormat } from "./commandFileParser.js";
 import { readInstalledPluginRoots } from "#src/plugins/installedPluginRoots.js";
+import { getDataBaseDir, getZCodeDataRootDir } from "../paths.js";
 
 function resolveUserHomeDir() {
   const envHome = process.env.HOME?.trim() || process.env.USERPROFILE?.trim();
@@ -82,11 +83,19 @@ function getCommandSourceDescriptor(
 
 function getUserCommandsRoot(agentSource?: CommandAgentSource): string {
   const descriptor = getCommandSourceDescriptor(agentSource);
-  return join(resolveUserHomeDir(), ...descriptor.userDirectorySegments);
+  return join(resolveUserScopeBaseDir(descriptor), ...descriptor.userDirectorySegments);
 }
 
 function getUserCliConfigPath(): string {
-  return join(resolveUserHomeDir(), ".zcode", "cli", "config.json");
+  return join(getZCodeDataRootDir(), "cli", "config.json");
+}
+
+/**
+ * 用户级命令目录的基准目录：原生 `.zcode` 命令挂在数据根下（WeCode 打包版数据根是
+ * `~/.wecode/.zcode`，官方是 `~/.zcode`），兼容目录（`.agents` 等）仍在真实 HOME。
+ */
+function resolveUserScopeBaseDir(descriptor: CommandAgentSourceDescriptor): string {
+  return descriptor.directorySource === "zcode" ? getDataBaseDir() : resolveUserHomeDir();
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -417,7 +426,7 @@ async function resolvePluginCommandRootDescriptors(): Promise<PluginCommandRootD
 }
 
 function getUserCommandsRootForDescriptor(descriptor: CommandAgentSourceDescriptor): string {
-  return join(resolveUserHomeDir(), ...descriptor.userDirectorySegments);
+  return join(resolveUserScopeBaseDir(descriptor), ...descriptor.userDirectorySegments);
 }
 
 function getCommandsRootForStorage(params: {

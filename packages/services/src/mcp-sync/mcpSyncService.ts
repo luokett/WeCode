@@ -19,6 +19,7 @@ import type {
   SettingsDirectorySource,
 } from "@zcode/shared";
 import type { IMcpSyncService } from "./mcpSync.js";
+import { getDataBaseDir } from "../paths.js";
 import { checkRemoteSyncDirectoryWriteAccess } from "../remote-sync/remoteSyncWriteAccess.js";
 
 type McpConfigKeyName = "mcp.servers" | "mcpServers";
@@ -154,7 +155,7 @@ function buildDirectoryConfigPath(
   scope: Exclude<McpScope, "common">,
   workspacePath?: string,
 ): string {
-  const baseDir = scope === "user" ? resolveUserHomeDir() : workspacePath;
+  const baseDir = scope === "user" ? resolveUserScopeBaseDir(descriptor) : workspacePath;
   if (!baseDir) {
     throw new Error(
       `Missing workspace path for ${descriptor.directorySource} workspace MCP config`,
@@ -163,6 +164,14 @@ function buildDirectoryConfigPath(
   const segments =
     scope === "user" ? descriptor.userConfigDirSegments : descriptor.workspaceConfigDirSegments;
   return join(baseDir, ...segments, descriptor.fileName);
+}
+
+/**
+ * 用户级配置的基准目录：原生 `.zcode` 配置挂在数据根下（WeCode 打包版数据根是
+ * `~/.wecode/.zcode`，官方是 `~/.zcode`），兼容目录（`.agents` 等）仍在真实 HOME。
+ */
+function resolveUserScopeBaseDir(descriptor: DirectoryMcpDescriptor): string {
+  return descriptor.directorySource === "zcode" ? getDataBaseDir() : resolveUserHomeDir();
 }
 
 function buildUserConfigPath(descriptor: DirectoryMcpDescriptor): string {

@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   SAVED_WORKFLOW_FILE_EXTENSION,
   SAVED_WORKFLOW_GLOBAL_DIR,
@@ -40,18 +40,29 @@ export interface SavedWorkflowRoot {
 }
 
 /**
- * `savedWorkflowRoots` / 派生函数的可选参数。`homeDir` 只为测试注入：生产恒取
- * `os.homedir()`（agent 进程所在机器的家目录），**不**跟任何 `storage.dir` 配置走。
+ * `savedWorkflowRoots` / 派生函数的可选参数。`homeDir` 只为测试注入：生产取 agent 进程的
+ * 数据根（官方 `~/.zcode`），官方 env `ZCODE_STORAGE_DIR` 能把整棵 CLI 数据挪到别的根
+ * （WeCode 与官方 ZCode 并存时靠它隔离）。它**不**跟 `storage.dir` 配置走。
  */
 export interface SavedWorkflowRootsOptions {
   homeDir?: string;
 }
 
+/** 全局档根目录：`{数据根}/workflows`；数据根默认 `homedir()/.zcode`。 */
+function resolveGlobalWorkflowDir(options?: SavedWorkflowRootsOptions): string {
+  const configured = process.env.ZCODE_STORAGE_DIR?.trim();
+  if (!configured) {
+    return join(options?.homeDir ?? homedir(), SAVED_WORKFLOW_GLOBAL_DIR);
+  }
+  const dataRoot = basename(configured) === "cli" ? dirname(configured) : configured;
+  return join(dataRoot, basename(SAVED_WORKFLOW_GLOBAL_DIR));
+}
+
 /**
  * 本次会话的查找根，**按优先级排列**：`[project, global]`。
  *
- * 项目档落在会话工作目录的 `.zcode/workflows/`，全局档落在家目录的 `~/.zcode/workflows/`。
- * 所有查找按顺序 first-wins：项目里的那份永远赢过全局那份（同名遮蔽）。
+ * 项目档落在会话工作目录的 `.zcode/workflows/`，全局档落在数据根的 `workflows/`
+ * （官方即 `~/.zcode/workflows/`）。所有查找按顺序 first-wins：项目里的那份永远赢过全局那份。
  */
 export function savedWorkflowRoots(
   cwd: string,
@@ -59,7 +70,7 @@ export function savedWorkflowRoots(
 ): SavedWorkflowRoot[] {
   return [
     { scope: "project", dir: join(cwd, SAVED_WORKFLOW_PROJECT_DIR) },
-    { scope: "global", dir: join(options?.homeDir ?? homedir(), SAVED_WORKFLOW_GLOBAL_DIR) },
+    { scope: "global", dir: resolveGlobalWorkflowDir(options) },
   ];
 }
 
