@@ -26,6 +26,8 @@ import {
   type ModelProviderNavItem,
 } from "./constants.js";
 import { InlineEditableProviderCard } from "./InlineEditableProviderCard.js";
+import { WeCodeProviderBrandPanel } from "./WeCodeProviderBrandPanel.js";
+import { getProviderFormLabel } from "@/lib/providerSettingsFormTypes.js";
 import {
   ModelProviderLoadingCard,
   PresetProviderPlaceholderCard,
@@ -840,24 +842,37 @@ export function ModelProviderSectionDetail({
   const customApiKeyUrl = customProvider.templateId
     ? getProviderFormApiKeyManagementUrl(customProvider)
     : undefined;
+  // WeCode 是自家官方供应商：卡片换成品牌化呈现（W 水印 + 账号 + 状态），
+  // 不再暴露 Base URL / API 格式 / API Key（登录时自动配好）。
+  const isWeCodeProvider = getProviderFormLabel(customProvider).trim().toLowerCase() === "wecode";
   return (
     // 仅展示预设模板声明的入口，不根据地址猜测自定义 Provider 的 Key 控制台。
     <InlineEditableProviderCard
       provider={customProvider}
       onSave={onSave}
       {...modelEditingProps}
-      onDelete={() => onDelete(customProvider)}
+      onDelete={isWeCodeProvider ? undefined : () => onDelete(customProvider)}
       onReorderModelIds={
         onReorderProviderModels
           ? (modelIds) => onReorderProviderModels(customProvider.providerId, modelIds)
           : undefined
       }
       onTestModel={onTestModel}
-      presetApiKeyUrl={customApiKeyUrl}
-      readOnlyEndpoints={false}
-      nameEditable
+      presetApiKeyUrl={isWeCodeProvider ? undefined : customApiKeyUrl}
+      readOnlyEndpoints={isWeCodeProvider ? true : false}
+      nameEditable={!isWeCodeProvider}
+      headerVisible={!isWeCodeProvider}
+      headerActionsVisible={isWeCodeProvider ? false : undefined}
+      statusSection={
+        isWeCodeProvider ? (
+          <WeCodeProviderBrandPanel
+            enabled={customProvider.enabled}
+            modelCount={customProvider.models.length}
+          />
+        ) : undefined
+      }
       onOpenPresetApiKey={
-        customApiKeyUrl
+        customApiKeyUrl && !isWeCodeProvider
           ? () => {
               onOpenApiKeyUrl(customApiKeyUrl);
             }

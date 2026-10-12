@@ -42,7 +42,7 @@ const ADD_ACCOUNT_POLL_TIMEOUT_MS = 5 * 60 * 1_000;
 
 export function AccountVaultSection() {
   const { intl } = useZCodeIntl();
-  const { credentialService, usageStatsService } = useServices();
+  const { credentialService, usageStatsService, providerSettingsService } = useServices();
   const platform = usePlatform();
   const requestAlert = useAlertDialog();
   const { startLogin, status: oauthStatus } = useOAuth();
@@ -197,6 +197,9 @@ export function AccountVaultSection() {
         await snapshotActiveAccount(store);
         await activateVaultAccount(store, account);
         setActiveId(account.id);
+        // 凭据写回官方槽位后必须刷新 Provider Runtime，否则模型设置看不到
+        // 智谱模型（官方只在启动时读一次凭据，之前要重启才生效）。
+        await providerSettingsService.refresh("account-vault-switch");
         setNotice(
           intl.formatMessage({ id: "settings.accountVault.switched" }, { name: account.displayName }),
         );
@@ -209,7 +212,7 @@ export function AccountVaultSection() {
         setBusy(false);
       }
     },
-    [intl, store],
+    [intl, store, providerSettingsService],
   );
 
   const handleRemove = useCallback(

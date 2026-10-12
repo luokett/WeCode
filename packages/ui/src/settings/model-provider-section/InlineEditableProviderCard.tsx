@@ -749,6 +749,10 @@ export function InlineEditableProviderCard({
   const isAccountProvider = provider.config.access?.type === "zhipu-account";
   const isApiKeyProvider = isApiKeyAccess(provider.config.access);
   const effectiveHeaderVisible = headerVisible && statusSection === undefined;
+  // WeCode 是自家官方供应商：用户不需要也不应该看到 Base URL / API 格式 / API Key
+  // （登录时自动配好），因此隐藏整块连接配置区，改由品牌区呈现。
+  const isWeCodeProvider = providerDisplayName.trim().toLowerCase() === "wecode";
+  const connectionSectionVisible = !isAccountProvider && !isWeCodeProvider;
 
   return (
     <div className="space-y-3">
@@ -809,7 +813,7 @@ export function InlineEditableProviderCard({
       {statusSection}
 
       <div className="space-y-3">
-        {isAccountProvider ? null : (
+        {!connectionSectionVisible ? null : (
           <ProviderConnectionSection
             provider={provider}
             readOnly={readOnlyEndpoints}
@@ -824,7 +828,7 @@ export function InlineEditableProviderCard({
           />
         )}
 
-        {isApiKeyProvider ? (
+        {isApiKeyProvider && !isWeCodeProvider ? (
           <ProviderApiKeySection
             apiKeyValue={apiKeyValue}
             apiKeyVisible={apiKeyVisible}

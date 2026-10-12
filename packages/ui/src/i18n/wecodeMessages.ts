@@ -101,6 +101,15 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
   // 余额充值（半自动支付）
   "settings.accountBilling.rechargeTitle": "余额充值",
   "settings.accountBilling.rechargeFlow": "选择档位 → 线下转账 → 提交申请，管理员确认后积分自动到账",
+  // 模型设置：WeCode 官方供应商品牌卡片
+  "settings.modelProvider.wecode.connected": "已连接",
+  "settings.modelProvider.wecode.notConnected": "未连接",
+  "settings.modelProvider.wecode.description": "WeCode 官方模型服务，登录后自动配置，无需手动填写密钥。",
+  "settings.modelProvider.wecode.account": "当前账号",
+  "settings.modelProvider.wecode.modelCount": "可用模型 {count} 个",
+  "settings.modelProvider.wecode.relink": "重新接入",
+  "settings.modelProvider.wecode.connect": "立即接入",
+  "settings.modelProvider.wecode.relinkDone": "已重新接入，共 {count} 个模型",
   "settings.accountBilling.rechargeQrHint": "点击查看大图后扫码转账",
   "settings.accountBilling.rechargeQrAlt": "收款码",
   "settings.accountBilling.rechargePayWechat": "微信收款",
@@ -216,6 +225,15 @@ export const WECODE_MESSAGES_EN_US: Record<string, string> = {
   // Balance recharge (manual payment)
   "settings.accountBilling.rechargeTitle": "Top up",
   "settings.accountBilling.rechargeFlow": "Pick a plan, transfer offline, then submit — credits arrive once the admin confirms",
+  // Model settings: WeCode official provider brand card
+  "settings.modelProvider.wecode.connected": "Connected",
+  "settings.modelProvider.wecode.notConnected": "Not connected",
+  "settings.modelProvider.wecode.description": "Official WeCode model service — configured automatically after sign-in, no API key needed.",
+  "settings.modelProvider.wecode.account": "Account",
+  "settings.modelProvider.wecode.modelCount": "{count} models available",
+  "settings.modelProvider.wecode.relink": "Reconnect",
+  "settings.modelProvider.wecode.connect": "Connect",
+  "settings.modelProvider.wecode.relinkDone": "Reconnected — {count} models",
   "settings.accountBilling.rechargeQrHint": "Click to enlarge, then scan to pay",
   "settings.accountBilling.rechargeQrAlt": "Payment QR code",
   "settings.accountBilling.rechargePayWechat": "WeChat Pay to",

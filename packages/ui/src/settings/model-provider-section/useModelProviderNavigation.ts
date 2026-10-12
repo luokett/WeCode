@@ -179,11 +179,18 @@ export function useModelProviderNavigation({
 
   const navigationGroups = useMemo<ModelProviderNavGroup[]>(() => {
     // WeCode 产品化调整（自有逻辑；跟进官方更新时保留）：
-    // 1. 智谱系预设组（Z.ai / Start Plan）不对用户展示——我们的用户没有这些账号；
-    //    官方数据与连接逻辑全部保留，仅导航不渲染。
+    // 1. 智谱系预设组按「是否真的连了智谱账号」显示 —— 用户在额度管理器里
+    //    登了 z.ai 账号后要能用上智谱模型；没账号时整组不出现（不干扰主流程）。
+    //    判据：该家族任一 provider 进入可执行态（凭据就绪）或已有连接选择。
     // 2. WeCode 供应商归入独立「WeCode」分组，不混入「自定义供应商」。
     // 3. 「自定义供应商」分组没有其他供应商时不渲染（初始为空）。
-    const WECODE_HIDE_PRESET_GROUP = true;
+    const hasZhipuAccountConnected = presetProviders.some(({ id, provider }) => {
+      if (provider?.executable) return true;
+      const familySpec = resolveModelProviderFamilySpecByProviderId(id);
+      const selection = familySpec ? connectionSelections[familySpec.id] : undefined;
+      return Boolean(selection);
+    });
+    const WECODE_HIDE_PRESET_GROUP = !hasZhipuAccountConnected;
     const isWeCodeProvider = (provider: ProviderSettingsFormProvider): boolean =>
       getProviderFormLabel(provider).trim().toLowerCase() === "wecode";
     const wecodeCustomProviders = customProviders.filter((provider) => isWeCodeProvider(provider));
