@@ -89,6 +89,25 @@ export interface ZGateRechargePlans {
   manual_pay: ZGateManualPayInfo;
 }
 
+/** 用量记录：按天 + 按模型聚合的一行（客户端「使用记录」用） */
+export interface ZGateUsageReportRow {
+  /** YYYY-MM-DD（北京时间切天） */
+  day: string;
+  model: string | null;
+  requests: number;
+  input_tokens: number;
+  /** 其中命中上游缓存的输入 token */
+  cached_tokens: number;
+  output_tokens: number;
+  cost: number;
+}
+
+/** 用量聚合结果（days: 查询天数；rows: 天+模型的扁平行，客户端自行按天分组） */
+export interface ZGateUsageReport {
+  days: number;
+  rows: ZGateUsageReportRow[];
+}
+
 /** 用户提交的充值申请（线下转账 → 管理员确认到账） */
 export interface ZGateRechargeRequest {
   id: string;

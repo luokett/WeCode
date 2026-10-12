@@ -16,6 +16,7 @@ import type {
   ZGateRechargeRequest,
   ZGateRedeemResult,
   ZGateResult,
+  ZGateUsageReport,
   ZGateSendCodeInput,
   ZGateSession,
 } from "@zcode/shared";
@@ -52,6 +53,9 @@ export interface IZGateService {
 
   /** 收款码图片（带 token 拉取，返回 data URL 供 <img> 展示） */
   getPayQrDataUrl(): Promise<ZGateResult<string>>;
+
+  /** 用量记录（按天+按模型聚合；days 1-90，最小 1 天） */
+  getUsageSummary(days: number): Promise<ZGateResult<ZGateUsageReport>>;
 
   /** 密钥列表 */
   listApiKeys(): Promise<ZGateResult<ZGateApiKey[]>>;

@@ -17,6 +17,7 @@ import type {
   ZGateRechargePlans,
   ZGateRechargeRequest,
   ZGateRedeemResult,
+  ZGateUsageReport,
   ZGateResult,
   ZGateSendCodeInput,
   ZGateSession,
@@ -249,6 +250,11 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
     async listMyRechargeRequests() {
       const res = await call<{ requests?: ZGateRechargeRequest[] }>("/api/user/recharge-requests");
       return res.ok ? { ok: true, data: res.data.requests ?? [] } : res;
+    },
+
+    async getUsageSummary(days: number) {
+      const safeDays = Math.min(90, Math.max(1, Math.floor(Number(days) || 7)));
+      return call<ZGateUsageReport>(`/api/user/usage/summary?days=${safeDays}`);
     },
 
     async getPayQrDataUrl() {

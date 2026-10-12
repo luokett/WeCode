@@ -12,7 +12,7 @@
  * 网关是自建的 Cloudflare Worker（默认 https://api.luonew.fun），
  * 线上启用的登录方式为「邮箱 + 邀请码 + 邮件验证码」。
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CheckIcon,
   CopyIcon,
@@ -27,6 +27,7 @@ import type {
   ZGateApiKey,
   ZGateRechargePlans,
   ZGateRechargeRequest,
+  ZGateUsageReportRow,
 } from "@zcode/shared";
 import { Alert, AlertDescription } from "@/components/ui/alert.js";
 import { Badge } from "@/components/ui/badge.js";
@@ -558,6 +559,8 @@ function SignedInView({
 
       <WeCodeRechargeCard onBalanceChanged={onRefresh} />
 
+      <WeCodeUsageCard />
+
       <Card>
         <CardContent className="space-y-2 py-4">
           <Label>{intl.formatMessage({ id: "settings.accountBilling.redeemTitle" })}</Label>
@@ -853,6 +856,150 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
             ))}
           </div>
         ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * WeCode 使用记录卡片（自有组件）。
+ *
+ * 按天 + 按模型展示用量：请求次数、输入/输出 token、缓存 token、消耗积分。
+ * 时间范围最小 1 天（主人要求），可选 1 / 7 / 30 天。
+ * 天按北京时间切分（网关侧聚合）。
+ */
+function WeCodeUsageCard() {
+  const { intl } = useZCodeIntl();
+  const { zgateService } = useServices();
+  const [days, setDays] = useState(7);
+  const [rows, setRows] = useState<ZGateUsageReportRow[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(
+    async (rangeDays: number) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await zgateService.getUsageSummary(rangeDays);
+        if (!res.ok) {
+          setError(res.error);
+          setRows([]);
+          return;
+        }
+        setRows(res.data.rows);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [zgateService],
+  );
+
+  useEffect(() => {
+    void load(days);
+  }, [load, days]);
+
+  // 按天分组（网关已按 day DESC、cost DESC 排序，这里保持顺序）
+  const dayGroups = useMemo(() => {
+    if (!rows) return [];
+    const map = new Map<string, ZGateUsageReportRow[]>();
+    for (const row of rows) {
+      const list = map.get(row.day);
+      if (list) list.push(row);
+      else map.set(row.day, [row]);
+    }
+    return [...map.entries()];
+  }, [rows]);
+
+  return (
+    <Card>
+      <CardContent className="space-y-3 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label>{intl.formatMessage({ id: "settings.accountBilling.usageTitle" })}</Label>
+          <div className="flex items-center gap-1">
+            {[1, 7, 30].map((range) => (
+              <Button
+                key={range}
+                type="button"
+                size="sm"
+                variant={days === range ? "secondary" : "ghost"}
+                disabled={loading}
+                onClick={() => setDays(range)}
+              >
+                {intl.formatMessage({ id: "settings.accountBilling.usageDays" }, { count: range })}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        {error ? <div className="text-ui-sm text-destructive">{error}</div> : null}
+
+        {loading && !rows ? (
+          <Spinner />
+        ) : dayGroups.length === 0 ? (
+          <div className="text-ui-sm text-foreground-subtle">
+            {intl.formatMessage({ id: "settings.accountBilling.usageEmpty" })}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {dayGroups.map(([day, dayRows]) => {
+              const totals = dayRows.reduce(
+                (acc, row) => ({
+                  requests: acc.requests + row.requests,
+                  cost: acc.cost + row.cost,
+                }),
+                { requests: 0, cost: 0 },
+              );
+              return (
+                <div key={day} className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-ui-sm">
+                    <span className="font-medium tabular-nums">{day}</span>
+                    <span className="text-foreground-subtle">
+                      {intl.formatMessage(
+                        { id: "settings.accountBilling.usageRequests" },
+                        { count: totals.requests },
+                      )}
+                      {" · "}
+                      {formatCredits(totals.cost)}
+                      {intl.formatMessage({ id: "settings.accountBilling.credits" })}
+                    </span>
+                  </div>
+                  {dayRows.map((row) => (
+                    <div
+                      key={`${day}:${row.model ?? "-"}`}
+                      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 rounded-lg border border-border px-3 py-1.5 text-ui-sm"
+                    >
+                      <code className="min-w-0 truncate">{row.model ?? "-"}</code>
+                      <div className="flex flex-wrap items-center gap-x-3 text-foreground-subtle">
+                        <span>
+                          {intl.formatMessage({ id: "settings.accountBilling.usageIn" })}
+                          {" "}
+                          {row.input_tokens.toLocaleString()}
+                        </span>
+                        {row.cached_tokens > 0 ? (
+                          <span>
+                            {intl.formatMessage({ id: "settings.accountBilling.usageCached" })}
+                            {" "}
+                            {row.cached_tokens.toLocaleString()}
+                          </span>
+                        ) : null}
+                        <span>
+                          {intl.formatMessage({ id: "settings.accountBilling.usageOut" })}
+                          {" "}
+                          {row.output_tokens.toLocaleString()}
+                        </span>
+                        <span className="text-foreground tabular-nums">
+                          {formatCredits(row.cost)}
+                          {intl.formatMessage({ id: "settings.accountBilling.credits" })}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </CardContent>
     </Card>
   );
