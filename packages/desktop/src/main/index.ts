@@ -98,7 +98,11 @@ import {
   syncPostUpdateReleaseNotesToWindow,
   syncReadyUpdateToWindow,
 } from "./autoUpdater.js";
-import { isDesktopAutoUpdateEnabled, isForceUpdateGuardEnabled } from "./wecodeUpdatePolicy.js";
+import {
+  isDesktopAutoUpdateEnabled,
+  isForceUpdateGuardEnabled,
+  resolveWeCodeUpdateFeedSource,
+} from "./wecodeUpdatePolicy.js";
 import { BroadcastHub } from "./broadcastHub.js";
 import { TaskRealtimeBus } from "./taskRealtimeBus.js";
 import { createAppLaunchGate } from "./appLaunchGate.js";
@@ -2027,10 +2031,13 @@ app.whenReady().then(async () => {
     locale: currentApplicationLocale,
     deviceMid,
     resolveEndpointOrigin: resolveCurrentZCodeEndpointOrigin,
-    updateFeedSource: resolveUpdateFeedSourceFromStartupConfig({
-      argv: process.argv,
-      env: process.env,
-    }),
+    // WeCode 用自己的发布仓库 manifest；没有策略源时（开发态）才回落到官方启动参数/环境变量覆盖。
+    updateFeedSource:
+      resolveWeCodeUpdateFeedSource() ??
+      resolveUpdateFeedSourceFromStartupConfig({
+        argv: process.argv,
+        env: process.env,
+      }),
   });
 
   if (process.platform === "darwin" || process.platform === "win32") {
