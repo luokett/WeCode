@@ -12,7 +12,6 @@ import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar.js";
 import { cn } from "@/components/lib/utils.js";
 import { Button } from "@/components/ui/button.js";
-import { Badge } from "@/components/ui/badge.js";
 import { toast } from "@/components/ui/toast.js";
 import { useServices } from "@/hooks/useServices.js";
 import {
@@ -32,7 +31,6 @@ import {
   Copy,
   PencilRuler,
   Globe,
-  Gift,
   Loader2,
   LogInIcon,
   LogOut,
@@ -44,7 +42,6 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { usePlatform } from "@/hooks/usePlatform.js";
-import { useOpenRewards } from "@/rewards/RewardsProvider.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
 import { useZCodeStore } from "@/store/StoreProvider.js";
@@ -140,7 +137,6 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   const { intl } = useZCodeIntl();
   const platform = usePlatform();
   const { zgateService } = useServices();
-  const openRewards = useOpenRewards();
 
   // WeCode：网关账号登录（欢迎屏/账户面板）后，左下角应显示该账号，
   // 而不是一直停留在「连接使用」。OAuth 未登录时回退展示网关用户。
@@ -468,18 +464,8 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
               onUsageClick={usageButtonClick}
               onUpgradeClick={onUpgradeClick}
             />
-            {user ? (
-              <DropdownMenuItem onSelect={() => openRewards?.()} data-testid="rewards-menu-item">
-                <Gift className="size-4" />
-                {intl.formatMessage({ id: "rewards.menuTitle" })}
-                <Badge
-                  data-testid="rewards-reward-badge"
-                  className="-ml-0.5 h-auto border-0 px-1.5 py-0.5 text-ui-sm leading-none bg-[var(--color-plugin-paid-plan-badge)] text-[var(--color-plugin-paid-plan-badge-foreground)]"
-                >
-                  {intl.formatMessage({ id: "rewards.menuBadge" })}
-                </Badge>
-              </DropdownMenuItem>
-            ) : null}
+            {/* WeCode 不展示官方「奖励」入口：它打开的是官方站点的积分页（zcode.z.ai/rewards），
+                与自建计费网关（api.luonew.fun）不是同一套账号体系。 */}
             {onLogin && !user ? (
               <>
                 <DropdownMenuSeparator />
