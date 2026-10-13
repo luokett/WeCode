@@ -2,6 +2,12 @@
 *.mjs text eol=lf
 *.sh  text eol=lf
 
+# 批处理文件按字节保存，禁止任何换行转换。
+# cmd.exe 逐行解析 .cmd，LF 会把命令截成半个词：pwd.cmd 曾因此报
+# 'ec'/'he' 不是内部命令，使 electron-builder 探测不到 workspace root，
+# Windows 打包被 asar 安全检查整体拒绝。
+tools/packaging-shim/*.cmd -text
+
 # E2E PDF fixture 含规范 xref 尾空格，必须按二进制处理，避免 diff --check 误报。
 packages/desktop/test/e2e/fixtures/fs/**/*.pdf binary
 
