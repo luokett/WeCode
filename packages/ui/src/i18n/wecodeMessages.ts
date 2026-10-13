@@ -99,6 +99,14 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
   "login.wecode.backToGate": "返回 WeCode 账号登录",
 
   // 余额充值（半自动支付）
+  // 站内消息
+  "settings.announcements.title": "消息通知",
+  "settings.announcements.bellLabel": "消息通知",
+  "settings.announcements.empty": "暂无消息",
+  "settings.announcements.unread": "未读",
+  "settings.announcements.markRead": "已读",
+  "settings.announcements.later": "稍后再看",
+  "settings.announcements.close": "关闭",
   "settings.accountBilling.rechargeTitle": "余额充值",
   "settings.accountBilling.rechargeFlow": "选择档位 → 线下转账 → 提交申请，管理员确认后积分自动到账",
   // 模型设置：WeCode 官方供应商品牌卡片
@@ -231,6 +239,14 @@ export const WECODE_MESSAGES_EN_US: Record<string, string> = {
   "login.wecode.backToGate": "Back to WeCode sign-in",
 
   // Balance recharge (manual payment)
+  // Announcements
+  "settings.announcements.title": "Notifications",
+  "settings.announcements.bellLabel": "Notifications",
+  "settings.announcements.empty": "No messages",
+  "settings.announcements.unread": "Unread",
+  "settings.announcements.markRead": "Mark as read",
+  "settings.announcements.later": "Later",
+  "settings.announcements.close": "Close",
   "settings.accountBilling.rechargeTitle": "Top up",
   "settings.accountBilling.rechargeFlow": "Pick a plan, transfer offline, then submit — credits arrive once the admin confirms",
   // Model settings: WeCode official provider brand card

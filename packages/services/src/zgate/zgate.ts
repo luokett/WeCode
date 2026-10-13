@@ -6,6 +6,7 @@
  */
 import type {
   ZGateAccountOverview,
+  ZGateAnnouncement,
   ZGateApiKey,
   ZGateAuthMethods,
   ZGateCreatedApiKey,
@@ -53,6 +54,12 @@ export interface IZGateService {
 
   /** 收款码图片（带 token 拉取，返回 data URL 供 <img> 展示） */
   getPayQrDataUrl(): Promise<ZGateResult<string>>;
+
+  /** 站内消息列表（含本人已读状态，最新在前） */
+  listAnnouncements(): Promise<ZGateResult<ZGateAnnouncement[]>>;
+
+  /** 标记某条消息已读 */
+  markAnnouncementRead(id: string): Promise<ZGateResult<{ ok: true }>>;
 
   /** 用量记录（按天+按模型聚合；days 1-90，最小 1 天） */
   getUsageSummary(days: number): Promise<ZGateResult<ZGateUsageReport>>;

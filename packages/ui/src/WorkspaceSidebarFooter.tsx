@@ -15,6 +15,12 @@ import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { useServices } from "@/hooks/useServices.js";
 import {
+  ZGateAnnouncementBell,
+  ZGateAnnouncementDialog,
+  ZGateAnnouncementList,
+  useZGateAnnouncements,
+} from "@/announcements/ZGateAnnouncements.js";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -161,6 +167,10 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   }, [zgateService]);
 
   const user = oauthUser ?? zgateUser;
+
+  // WeCode 站内消息：登录后轮询拉取，未读自动弹窗
+  const announcements = useZGateAnnouncements();
+  const showAnnouncements = Boolean(user);
   const interfaceMode = useZCodeStore((state) => state.interfaceMode);
   const setInterfaceMode = useZCodeStore((state) => state.setInterfaceMode);
   const zoomInShortcutLabel = useShortcutCommandLabel("zoomIn");
@@ -485,6 +495,12 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
           {/* WeCode：暂不提供手机远控入口——它连接的 relay 是官方的（wss://zcode.z.ai/ws）。
               等我们自己的 relay 配好后，把下面这段恢复即可。 */}
           {isDesktop && workspacePath ? null : null}
+          {showAnnouncements ? (
+            <ZGateAnnouncementBell
+              unreadCount={announcements.unreadCount}
+              onClick={() => announcements.setListOpen(true)}
+            />
+          ) : null}
           <ControlHintTooltip title={settingsButtonLabel}>
             <Button
               type="button"
@@ -500,6 +516,20 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
           </ControlHintTooltip>
         </div>
       </div>
+      {showAnnouncements && announcements.listOpen ? (
+        <ZGateAnnouncementList
+          announcements={announcements.announcements}
+          onClose={() => announcements.setListOpen(false)}
+          onMarkRead={(id) => void announcements.markRead(id)}
+        />
+      ) : null}
+      {showAnnouncements && announcements.dialogOpen && announcements.pending ? (
+        <ZGateAnnouncementDialog
+          announcement={announcements.pending}
+          onMarkRead={(id) => void announcements.markRead(id)}
+          onDismiss={announcements.dismiss}
+        />
+      ) : null}
     </footer>
   );
 });

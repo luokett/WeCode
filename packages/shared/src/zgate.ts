@@ -122,6 +122,15 @@ export interface ZGateRechargeRequest {
   settled_at?: number | null;
 }
 
+/** 站内消息（管理员发布，App 拉未读并弹窗提醒） */
+export interface ZGateAnnouncement {
+  id: string;
+  title: string;
+  body: string;
+  created_at: number;
+  read: boolean;
+}
+
 /** 网关登录方式（用于面板按实际配置渲染） */
 export interface ZGateAuthMethods {
   email_enabled: boolean;

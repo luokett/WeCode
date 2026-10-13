@@ -8,6 +8,7 @@
 import { ApiError, type ApiClient } from "@zcode/shared";
 import type {
   ZGateAccountOverview,
+  ZGateAnnouncement,
   ZGateApiKey,
   ZGateAuthMethods,
   ZGateCreatedApiKey,
@@ -255,6 +256,19 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
     async getUsageSummary(days: number) {
       const safeDays = Math.min(90, Math.max(1, Math.floor(Number(days) || 7)));
       return call<ZGateUsageReport>(`/api/user/usage/summary?days=${safeDays}`);
+    },
+
+    async listAnnouncements() {
+      const res = await call<{ announcements?: ZGateAnnouncement[] }>("/api/user/announcements");
+      return res.ok ? { ok: true, data: res.data.announcements ?? [] } : res;
+    },
+
+    async markAnnouncementRead(id: string) {
+      const res = await call<{ ok?: boolean }>(
+        `/api/user/announcements/${encodeURIComponent(id)}/read`,
+        { method: "POST" },
+      );
+      return res.ok ? { ok: true, data: { ok: true } } : res;
     },
 
     async getPayQrDataUrl() {
