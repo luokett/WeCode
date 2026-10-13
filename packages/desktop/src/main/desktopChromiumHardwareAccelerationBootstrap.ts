@@ -7,7 +7,9 @@ interface ChromiumHardwareAccelerationApp {
   disableHardwareAcceleration(): void;
 }
 
-function resolveChromiumHardwareAccelerationSettingsFile(homePath: string = homedir()): string {
+export function resolveChromiumHardwareAccelerationSettingsFile(
+  homePath: string = homedir(),
+): string {
   // WeCode 打包版数据根隔离到 ~/.wecode 时，必须读自己的 setting.json，
   // 否则会继承官方客户端 ~/.zcode/v2/setting.json 的硬件加速开关。
   const isolatedRoot = resolveActiveWeCodeDataBaseDir();
@@ -17,7 +19,7 @@ function resolveChromiumHardwareAccelerationSettingsFile(homePath: string = home
   return join(homePath, ".zcode", "v2", "setting.json");
 }
 
-function extractBootstrapChromiumHardwareAccelerationEnabled(rawValue: unknown): boolean {
+export function extractBootstrapChromiumHardwareAccelerationEnabled(rawValue: unknown): boolean {
   if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) {
     return true;
   }
