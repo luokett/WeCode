@@ -74,7 +74,7 @@ function createTempHome(): string {
 
 function readInfoPlist(homeDir: string): string {
   return readFileSync(
-    join(homeDir, "Library", "Services", "Open in ZCode.workflow", "Contents", "Info.plist"),
+    join(homeDir, "Library", "Services", "Open in WeCode.workflow", "Contents", "Info.plist"),
     "utf8",
   );
 }
