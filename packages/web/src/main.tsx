@@ -1248,6 +1248,14 @@ export function createHomeOnlyWebRemoteControlServices(): RootServices {
       logoutAll: async () => {},
       cancelPending: async () => {},
     }),
+    // WeCode 计费网关是 host 侧服务（网关不带 CORS 头，请求必须走 host）；
+    // 手机远控在桥接建立前没有 host，这里让账户相关读取返回「不可用」而不是抛错。
+    zgateService: createEmptyHomeOnlyService<RootServices["zgateService"]>({
+      getAuthMethods: async () => ({ ok: false, error: "zgate-unavailable" }),
+      getAccountOverview: async () => ({ ok: false, error: "zgate-unavailable" }),
+      getLinkedProviderId: async () => null,
+      getPanelOrigin: async () => "",
+    }),
     providerSettingsService: createEmptyHomeOnlyService<RootServices["providerSettingsService"]>({
       getView: async () => ({ revision: 0, providers: [] }),
       refresh: async () => ({ revision: 0, providers: [] }),
