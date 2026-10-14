@@ -49,6 +49,7 @@ import { TabStoreProvider, useTabStore, useTabStoreApi } from "@/store/TabStoreP
 import { isSettingsTab, isWorkspaceTab, type WorkspaceTabState } from "@/store/tabStore.js";
 import { logger } from "@/logger.js";
 import { RootShell } from "@/root/RootShell.js";
+import { ZCodeWordmarkLogo } from "@/components/ui/ZCodeAboutLogo.js";
 import { RootWorkspaceContent } from "@/root/RootWorkspaceContent.js";
 import { resolveRootWorkspaceShellTarget } from "@/root/rootWorkspaceShellTarget.js";
 import { OccupationOnboarding } from "@/onboarding/OccupationOnboarding.js";
@@ -1316,6 +1317,7 @@ function RootInner({
             supportsEmbeddedBrowser={supportsEmbeddedBrowser}
           />
         )}
+        <AppBackgroundWatermark />
         <ScopedErrorBoundary
           scope="onboarding-dialog"
           resetKeys={[workspaceShellIdentity?.trim() || workspaceShellPath]}
@@ -1329,5 +1331,23 @@ function RootInner({
         </ScopedErrorBoundary>
       </OccupationOnboarding>
     </RootShell>
+  );
+}
+
+/**
+ * 应用背景水印：会话页与设置页正中间的品牌 W 字标。
+ *
+ * 纯装饰：`pointer-events-none` 不吃点击，4% 透明度只当底纹、不影响文字可读性。
+ * 挂在 OccupationOnboarding 的 children 里 —— 引导页/登录页不会显示。
+ */
+function AppBackgroundWatermark() {
+  return (
+    <div
+      aria-hidden="true"
+      data-testid="app-background-watermark"
+      className="pointer-events-none absolute inset-0 z-30 flex select-none items-center justify-center"
+    >
+      <ZCodeWordmarkLogo className="h-20 w-auto text-foreground opacity-[0.04] lg:h-28" />
+    </div>
   );
 }
