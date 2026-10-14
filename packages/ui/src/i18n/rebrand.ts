@@ -17,14 +17,33 @@ const BRAND_FROM = "ZCode";
 const BRAND_TO = "WeCode";
 
 /**
+ * 官方站点链接。
+ *
+ * 分享类文案（高速卡分享、邀请领取）会被用户复制后发到社交平台，
+ * 里面带着官方站点地址等于替官方导流。这里整段剥掉，不保留悬空后缀。
+ *
+ * 只匹配官方站点主机名；`cdn-zcode.z.ai`（图标资源）与 `api.luonew.fun`
+ * （自有网关）不在此列，不受影响。
+ */
+const OFFICIAL_SITE_URL_PATTERN =
+  /\s*https?:\/\/(?:www\.)?(?:zcode|chat|docs|z)\.z\.ai(?:\/[^\s"'）)]*)?/gi;
+
+/**
  * 替换文案中的品牌名。
  *
  * 规则：只替换独立的 "ZCode" 词（前后不是字母/数字/下划线），
  * 避免误伤 "ZCodeXxx" 这类标识符。
  */
 export function rebrandText(text: string): string {
-  if (!text || !text.includes(BRAND_FROM)) return text;
-  return text.replace(/(?<![A-Za-z0-9_])ZCode(?![A-Za-z0-9_])/g, BRAND_TO);
+  if (!text) return text;
+  let out = text;
+  if (out.includes("z.ai")) {
+    out = out.replace(OFFICIAL_SITE_URL_PATTERN, "");
+  }
+  if (out.includes(BRAND_FROM)) {
+    out = out.replace(/(?<![A-Za-z0-9_])ZCode(?![A-Za-z0-9_])/g, BRAND_TO);
+  }
+  return out;
 }
 
 /**
