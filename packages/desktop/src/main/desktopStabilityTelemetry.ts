@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import armsRum from "@arms/rum-electron";
 import { BrowserWindow, type WebContents } from "electron";
 import {
+  getZCodeProcessNamePrefix,
   mapZCodeEnvToArmsRumEnv,
   type HostAgentProcessErrorResponse,
   type HostAgentProcessExceptionResponse,
@@ -714,10 +715,10 @@ function mapChildProcessGoneToProcessRoleWithName(
   type: string,
   processName?: string,
 ): StabilityProcessRole {
-  if (processName?.startsWith("zcode-host")) {
+  if (processName?.startsWith(`${getZCodeProcessNamePrefix()}-host`)) {
     return "host";
   }
-  if (processName?.startsWith("zcode-agent")) {
+  if (processName?.startsWith(`${getZCodeProcessNamePrefix()}-agent`)) {
     return "agent";
   }
   switch (type) {

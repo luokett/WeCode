@@ -85,7 +85,8 @@ interface CreateQuickPickCommandsOptions {
 
 export function createQuickPickCommands({
   allowOpenWorkspace,
-  canOpenCommunity,
+  // WeCode 关闭官方入口后不再消费；保留选项以便恢复时无需再改接口与调用方。
+  canOpenCommunity: _canOpenCommunity,
   isSidebarVisible,
   isLoggedIn,
   supportsEmbeddedBrowser = true,
@@ -248,25 +249,9 @@ export function createQuickPickCommands({
     run: handlers.openFeedback,
   });
 
-  if (canOpenCommunity) {
-    commands.push({
-      id: "community",
-      sectionId: "app",
-      titleId: "quickPick.command.community",
-      icon: "community",
-      keywords: ["community", "users", "chat", "用户社群", "社群"],
-      run: handlers.openCommunity,
-    });
-  }
-
-  commands.push({
-    id: "product-docs",
-    sectionId: "app",
-    titleId: "quickPick.command.productDocs",
-    icon: "book",
-    keywords: ["docs", "documentation", "product docs", "文档", "产品文档"],
-    run: handlers.openProductDocs,
-  });
+  // WeCode：「用户社群」与「产品文档」两个命令已关闭——前者走官方社群配置，
+  // 后者指向 zcode.z.ai/docs。等自有文档站/社群就绪后改 productDocs.ts 指向自有域名
+  // 再恢复这里；两个 handler 仍由 App 注入，接口未删。
 
   if (isLoggedIn && handlers.logout) {
     commands.push({

@@ -1,5 +1,14 @@
-const ZCODE_PROCESS_PREFIX = "zcode";
+const ZCODE_PROCESS_PREFIX = "wecode";
 const MAX_PROCESS_NAME_SEGMENT_LENGTH = 24;
+
+/**
+ * 进程名前缀（`wecode-host-*` / `wecode-agent-*`）。
+ * 需要按进程名反推角色的代码用这个常量，不要写字面量，
+ * 否则改前缀时解析侧会静默失配。
+ */
+export function getZCodeProcessNamePrefix(): string {
+  return ZCODE_PROCESS_PREFIX;
+}
 
 function sanitizeProcessNameSegment(value: string | null | undefined): string | null {
   if (!value) {
@@ -49,7 +58,7 @@ export function formatZCodeHostProcessName(label?: string): string {
 
 export function formatZCodeRendererProcessName(windowTitle?: string): string {
   const normalizedTitle = windowTitle?.trim();
-  if (!normalizedTitle || normalizedTitle === "ZCode") {
+  if (!normalizedTitle || normalizedTitle === "ZCode" || normalizedTitle === "WeCode") {
     return joinZCodeProcessName("renderer", "main");
   }
 

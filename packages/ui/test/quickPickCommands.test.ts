@@ -83,8 +83,6 @@ describe("createQuickPickCommands", () => {
       "skills-settings",
       "mcp-settings",
       "feedback",
-      "community",
-      "product-docs",
       "login",
     ]);
     expect(commands.find((command) => command.id === "open-workspace")).toMatchObject({
@@ -145,11 +143,9 @@ describe("createQuickPickCommands", () => {
       titleId: "quickPick.command.addReviewTab",
       icon: "diff",
     });
-    expect(commands.find((command) => command.id === "product-docs")).toMatchObject({
-      sectionId: "app",
-      titleId: "quickPick.command.productDocs",
-      icon: "book",
-    });
+    // WeCode 已关闭官方入口：命令面板不再出现「用户社群」「产品文档」。
+    expect(commands.some((command) => command.id === "community")).toBe(false);
+    expect(commands.some((command) => command.id === "product-docs")).toBe(false);
   });
 
   it("keeps unavailable workspace opening visible but disabled", () => {
@@ -230,10 +226,8 @@ describe("createQuickPickCommands", () => {
     });
 
     commands.find((item) => item.id === "skills-settings")?.run();
-    commands.find((item) => item.id === "product-docs")?.run();
 
     expect(handlers.openSkillsSettings).toHaveBeenCalledTimes(1);
-    expect(handlers.openProductDocs).toHaveBeenCalledTimes(1);
   });
 
   it("has locale messages for every visible command label", () => {

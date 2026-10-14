@@ -17,11 +17,12 @@ export function createHelpMenuActionHandlers({
 }: {
   platform: Pick<IPlatformService, "captureWindowScreenshot" | "exportLogs" | "openExternal">;
   intl: IntlInstance;
-  openSubmit: (draft?: FeedbackSubmitDraft) => void;
+  /** 「问题上报」入口的打开器。WeCode 帮助菜单已关闭该入口，故允许不传。 */
+  openSubmit?: (draft?: FeedbackSubmitDraft) => void;
 }): HelpMenuActionHandlers {
   return {
     openIssueReport: async () => {
-      openSubmit({
+      openSubmit?.({
         type: "bug",
         module: "其它",
         severity: "P2-中",

@@ -80,6 +80,7 @@ import {
   ZCODE_VERSION,
   formatLogPrefix,
   formatZCodeHostProcessName,
+  getZCodeProcessNamePrefix,
   formatZodError,
   buildRemoteWorkspaceIdentity,
   buildRemoteEnvironmentKey,
@@ -320,7 +321,7 @@ const remoteConnectionProgressContext = createRemoteConnectionProgressContext({
 });
 
 function writeHostLog(level: HostLogLevel, ...args: unknown[]): void {
-  const prefix = formatLogPrefix("zcode-host", process.pid);
+  const prefix = formatLogPrefix(`${getZCodeProcessNamePrefix()}-host`, process.pid);
   const consoleFn =
     level === "error" ? rawConsole.error : level === "warn" ? rawConsole.warn : rawConsole.log;
   consoleFn(prefix, ...args);

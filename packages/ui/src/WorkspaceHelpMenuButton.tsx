@@ -4,18 +4,7 @@ import {
   TID_WORKSPACE_HELP_MENU_RESOURCE_MANAGER,
   TID_WORKSPACE_HELP_MENU_TRIGGER,
 } from "@zcode/shared";
-import {
-  ActivityIcon,
-  BookOpenIcon,
-  CircleHelpIcon,
-  DownloadIcon,
-  LightbulbIcon,
-  InfoIcon,
-  MessageSquareIcon,
-  UsersIcon,
-  RefreshCwIcon,
-  ShieldAlertIcon,
-} from "lucide-react";
+import { ActivityIcon, CircleHelpIcon, DownloadIcon, InfoIcon, RefreshCwIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import {
@@ -27,13 +16,26 @@ import {
 } from "@/components/ui/dropdown-menu.js";
 import { cn } from "@/components/lib/utils.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
-import { useFeedbackStore } from "@/feedback/feedbackStore.js";
 import { useDesktopUpdateMenu } from "@/hooks/useDesktopUpdateMenu.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
-import { useVulnerabilityReportUrl } from "@/hooks/useVulnerabilityReportUrl.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { createHelpMenuActionHandlers } from "@/lib/helpMenuActions.js";
 
+/**
+ * 帮助菜单。
+ *
+ * WeCode 只保留本地功能（导出日志 / 资源管理器 / 检查更新 / 关于）。
+ * 原先的「产品文档 / 用户社群 / 问题上报 / 提交漏洞 / 给产品提需求」全部指向
+ * 官方 ZCode 站点与官方后端（zcode.z.ai/docs、社群 config、官方 feedback API、
+ * 官方 zsrc 漏洞入口），与自建网关（api.luonew.fun）不是同一套账号体系，因此关闭。
+ *
+ * 恢复方式（等我们自己的文档站/社群/反馈后端就绪后）：
+ *  1. 产品文档：把 ZCODE_PRODUCT_DOCS_URL（packages/ui/src/lib/productDocs.ts）改成
+ *     自有域名，再恢复下面的 openProductDocs 菜单项即可；
+ *  2. 用户社群 / 问题上报 / 给产品提需求 / 提交漏洞：需要先把它们指向自有网关，
+ *     不能简单恢复渲染，否则又会把用户导回官方服务。
+ * 各菜单项的原始实现见 git 历史（本文件 2026-10 的提交）。
+ */
 export function WorkspaceHelpMenuButton({
   className,
   isDesktop = false,
@@ -48,20 +50,12 @@ export function WorkspaceHelpMenuButton({
   const { intl } = useZCodeIntl();
   const platform = usePlatform();
   const [open, setOpen] = useState(false);
-  const { url: vulnerabilityReportUrl, loading: vulnerabilityReportLoading } =
-    useVulnerabilityReportUrl(open);
   const updateMenu = useDesktopUpdateMenu(isDesktop);
-  const openFeedbackSubmit = useFeedbackStore((state) => state.openSubmit);
-  const openFeatureRequest = useFeedbackStore((state) => state.openFeatureRequest);
   const helpMenuLabel = intl.formatMessage({ id: "workspaceHeader.help.menu" });
   const helpMenuActions = createHelpMenuActionHandlers({
     platform,
     intl,
-    openSubmit: openFeedbackSubmit,
   });
-  const handleOpenCommunity = () => {
-    void platform.openCommunity();
-  };
   const handleOpenResourceManager = () => {
     void platform.executeDesktopCommand(DesktopCommandIds.OpenResourceManager);
   };
@@ -95,41 +89,11 @@ export function WorkspaceHelpMenuButton({
         align="end"
         className="min-w-0 w-max [&_[data-slot=dropdown-menu-item]]:pr-6"
       >
-        <DropdownMenuItem onSelect={helpMenuActions.openProductDocs}>
-          <BookOpenIcon className="size-4" />
-          {intl.formatMessage({ id: "workspaceHeader.help.docs" })}
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={handleOpenCommunity}>
-          <UsersIcon className="size-4" />
-          {intl.formatMessage({ id: "workspaceHeader.help.community" })}
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={helpMenuActions.openIssueReport}>
-          <MessageSquareIcon className="size-4" />
-          {intl.formatMessage({ id: "workspaceHeader.help.issueReport" })}
-        </DropdownMenuItem>
-        {vulnerabilityReportLoading || vulnerabilityReportUrl ? (
-          <DropdownMenuItem
-            disabled={vulnerabilityReportLoading}
-            aria-busy={vulnerabilityReportLoading}
-            onSelect={
-              vulnerabilityReportUrl
-                ? () => platform.openExternal(vulnerabilityReportUrl)
-                : undefined
-            }
-          >
-            <ShieldAlertIcon className="size-4" />
-            {intl.formatMessage({ id: "workspaceHeader.help.reportVulnerability" })}
-          </DropdownMenuItem>
-        ) : null}
-        <DropdownMenuItem onSelect={openFeatureRequest}>
-          <LightbulbIcon className="size-4" />
-          {intl.formatMessage({ id: "workspaceHeader.help.productRequest" })}
-        </DropdownMenuItem>
-        {/* Windows/Linux 没有原生菜单栏，自绘标题栏箭头菜单也已下线，
-            资源管理器只能从这里进；Web 端没有该窗口，不渲染。 */}
+        {/* WeCode：产品文档 / 用户社群 / 问题上报 / 提交漏洞 / 给产品提需求均已关闭，
+            它们都指向官方 ZCode 服务。见文件顶部说明的恢复方式。
+            剩余项全是本地桌面功能，Web 端没有对应窗口，故整段按 isDesktop 渲染。 */}
         {isDesktop ? (
           <>
-            <DropdownMenuSeparator />
             {/* 独立导出入口曾被移除；复用原菜单动作，保持打包、系统定位与提示一致。 */}
             <DropdownMenuItem onSelect={helpMenuActions.exportLogs}>
               <DownloadIcon className="size-4" />
@@ -165,6 +129,7 @@ export function WorkspaceHelpMenuButton({
                 )}
               </DropdownMenuItem>
             ) : null}
+            <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={handleShowAbout}>
               <InfoIcon className="size-4" />
               {intl.formatMessage({ id: "titleBar.menu.help.about" })}

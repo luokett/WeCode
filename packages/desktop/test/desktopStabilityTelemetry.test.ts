@@ -24,6 +24,7 @@ vi.mock("@arms/rum-electron", () => ({
 
 vi.mock("@zcode/shared", () => ({
   mapZCodeEnvToArmsRumEnv: vi.fn(() => "local"),
+  getZCodeProcessNamePrefix: () => "wecode",
 }));
 
 vi.mock("../src/main/desktopCrashCapture.js", () => ({
@@ -296,7 +297,7 @@ describe("desktopStabilityTelemetry", () => {
       type: "Utility",
       reason: "abnormal-exit",
       exitCode: 1,
-      serviceName: "zcode-host-local-1",
+      serviceName: "wecode-host-local-1",
       name: "Node Utility Process",
     });
 
@@ -306,7 +307,7 @@ describe("desktopStabilityTelemetry", () => {
       properties: expect.objectContaining({
         crash_scope: "host",
         process_role: "host",
-        process_name: "zcode-host-local-1",
+        process_name: "wecode-host-local-1",
       }),
     });
   });
@@ -344,7 +345,7 @@ describe("desktopStabilityTelemetry", () => {
         type: "Utility",
         reason,
         exitCode: 137,
-        serviceName: "zcode-host-local-1",
+        serviceName: "wecode-host-local-1",
         name: "Node Utility Process",
       });
 
@@ -392,17 +393,17 @@ describe("desktopStabilityTelemetry", () => {
       ).toBe(false);
     });
 
-    it("reports zcode host child process exits as crash", async () => {
+    it("reports wecode host child process exits as crash", async () => {
       const { mapChildProcessGoneToProcessRole, shouldReportChildProcessGoneAsCrash } =
         await import("../src/main/desktopStabilityTelemetry.js");
 
-      expect(mapChildProcessGoneToProcessRole("Utility", "zcode-host-local-1")).toBe("host");
+      expect(mapChildProcessGoneToProcessRole("Utility", "wecode-host-local-1")).toBe("host");
       expect(
         shouldReportChildProcessGoneAsCrash({
           type: "Utility",
           reason: "abnormal-exit",
           exitCode: 256,
-          name: "zcode-host-local-1",
+          name: "wecode-host-local-1",
         }),
       ).toBe(true);
     });
@@ -416,7 +417,7 @@ describe("desktopStabilityTelemetry", () => {
           type: "Utility",
           reason: "clean-exit",
           exitCode: 0,
-          name: "zcode-host-local-1",
+          name: "wecode-host-local-1",
         }),
       ).toBe(false);
     });

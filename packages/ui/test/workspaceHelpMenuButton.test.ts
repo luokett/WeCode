@@ -115,51 +115,6 @@ describe("WorkspaceHelpMenuButton", () => {
     return renderToStaticMarkup(createElement(WorkspaceHelpMenuButton, { isDesktop }));
   }
 
-  it("桌面和 Web 的漏洞入口紧跟问题上报，打开配置地址；缺失时隐藏", async () => {
-    for (const desktop of [true, false]) {
-      captured.zsrcUrl = "https://security.example.test/report";
-      captured.openExternal.mockClear();
-      try {
-        await render(desktop);
-        const index = captured.menuItems.findIndex(
-          (item) => item.label === "workspaceHeader.help.reportVulnerability",
-        );
-        expect(index).toBeGreaterThan(0);
-        expect(captured.menuItems[index - 1]?.label).toBe("workspaceHeader.help.issueReport");
-        await captured.menuItems[index]?.onSelect?.();
-        expect(captured.openExternal).toHaveBeenCalledExactlyOnceWith(captured.zsrcUrl);
-      } finally {
-        captured.zsrcUrl = null;
-      }
-      expect(await render(desktop)).not.toContain("workspaceHeader.help.reportVulnerability");
-    }
-  });
-
-  it("冷缓存加载项不可触发外链，有效配置到达时保留原位置与文案", async () => {
-    captured.loading = true;
-    captured.openExternal.mockClear();
-    try {
-      await render(true);
-      const before = captured.menuItems.map((item) => item.label);
-      const item = captured.menuItems.find(
-        (item) => item.label === "workspaceHeader.help.reportVulnerability",
-      );
-      expect(item).toMatchObject({ disabled: true, onSelect: undefined });
-      captured.loading = false;
-      captured.zsrcUrl = "https://security.example.test/report";
-      await render(true);
-      expect(captured.menuItems.map((item) => item.label)).toEqual(before);
-      expect(
-        captured.menuItems.find((item) => item.label === "workspaceHeader.help.reportVulnerability")
-          ?.disabled,
-      ).toBe(false);
-      expect(captured.openExternal).not.toHaveBeenCalled();
-    } finally {
-      captured.loading = false;
-      captured.zsrcUrl = null;
-    }
-  });
-
   it("桌面端渲染资源管理器项，点击走 OpenResourceManager 命令", async () => {
     // 原因：Windows/Linux 没有原生菜单栏，自绘箭头菜单也已下线，问号菜单是资源管理器唯一入口。
     const html = await render(true);
@@ -250,37 +205,30 @@ describe("WorkspaceHelpMenuButton", () => {
     }
   });
 
-  it("桌面两组一条分隔线，导出日志位于桌面组首项，Web 仅帮助组", async () => {
-    for (const desktop of [true, false]) {
-      const html = await render(desktop);
-      expect(captured.menuItems.map((item) => item.label)).toEqual([
-        "workspaceHeader.help.docs",
-        "workspaceHeader.help.community",
-        "workspaceHeader.help.issueReport",
-        "workspaceHeader.help.productRequest",
-        ...(desktop
-          ? [
-              "titleBar.menu.help.exportLogs",
-              "titleBar.menu.help.resourceManager",
-              "titleBar.menu.help.checkForUpdates",
-              "titleBar.menu.help.about",
-            ]
-          : []),
-      ]);
-      expect((html.match(/<hr/g) ?? []).length).toBe(desktop ? 1 : 0);
-    }
+  it("仅桌面端渲染本地菜单项，顺序为导出日志→资源管理器→检查更新→关于", async () => {
+    const desktopHtml = await render(true);
+    expect(captured.menuItems.map((item) => item.label)).toEqual([
+      "titleBar.menu.help.exportLogs",
+      "titleBar.menu.help.resourceManager",
+      "titleBar.menu.help.checkForUpdates",
+      "titleBar.menu.help.about",
+    ]);
+    expect((desktopHtml.match(/<hr/g) ?? []).length).toBe(1);
   });
 
-  it("桌面端与 Web 端都保留原有帮助项", async () => {
+  it("WeCode 已关闭的官方入口不再渲染", async () => {
+    // 产品文档 / 用户社群 / 问题上报 / 给产品提需求 / 提交漏洞全部指向官方 ZCode 服务，
+    // 桌面与 Web 都不再出现。
     for (const isDesktop of [true, false]) {
       const html = await render(isDesktop);
       for (const id of [
+        "workspaceHeader.help.docs",
+        "workspaceHeader.help.community",
         "workspaceHeader.help.issueReport",
         "workspaceHeader.help.productRequest",
-        "workspaceHeader.help.community",
-        "workspaceHeader.help.docs",
+        "workspaceHeader.help.reportVulnerability",
       ]) {
-        expect(html).toContain(id);
+        expect(html).not.toContain(id);
       }
     }
   });

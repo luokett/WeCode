@@ -9,13 +9,17 @@
  *
  * 为什么轮询而不是长连接：网关是 Cloudflare Worker（无状态、无 WebSocket
  * 广播能力），轮询最简单可靠；2 分钟粒度对公告类消息足够。
+ *
+ * 视觉：列表弹层与自动弹窗都带品牌水印（wecode W 字标，用 currentColor 画，
+ * 深浅主题自动适配），未读条目用左侧强调条 + 角标区分，避免和已读混淆。
  */
-import { useCallback, useEffect, useRef, useState } from "react";
-import { BellIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BellIcon, CheckIcon, MegaphoneIcon, XIcon } from "lucide-react";
 import type { ZGateAnnouncement } from "@zcode/shared";
 import { Badge } from "@/components/ui/badge.js";
 import { Button } from "@/components/ui/button.js";
 import { cn } from "@/components/lib/utils.js";
+import { ZCodeWordmarkLogo } from "@/components/ui/ZCodeAboutLogo.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
@@ -94,6 +98,21 @@ export function useZGateAnnouncements() {
   };
 }
 
+/**
+ * 品牌水印：固定在容器右下角的 W 字标。
+ * 用 currentColor 绘制并压低透明度，深浅主题下都只是淡淡的底纹，不吃点击。
+ */
+function AnnouncementWatermark({ className }: { className?: string }) {
+  return (
+    <ZCodeWordmarkLogo
+      className={cn(
+        "pointer-events-none absolute select-none text-foreground opacity-[0.04]",
+        className,
+      )}
+    />
+  );
+}
+
 /** 闹铃按钮：未读数红点。 */
 export function ZGateAnnouncementBell({
   unreadCount,
@@ -111,13 +130,70 @@ export function ZGateAnnouncementBell({
       data-testid="wecode-announcement-bell"
       className="relative flex size-8 items-center justify-center rounded-lg text-foreground-subtle transition-colors hover:bg-surface hover:text-foreground"
     >
-      <BellIcon className="size-4" />
+      <BellIcon className={cn("size-4", unreadCount > 0 && "text-foreground")} />
       {unreadCount > 0 ? (
-        <span className="absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-4 text-white">
-          {unreadCount > 99 ? "99+" : unreadCount}
-        </span>
+        <>
+          {/* 轻微扩散光环：让未读状态在不打扰的前提下更容易被注意到。 */}
+          <span className="pointer-events-none absolute right-0 top-0 size-2.5 animate-ping rounded-full bg-destructive/60 motion-reduce:animate-none" />
+          <span className="absolute -right-0.5 -top-0.5 flex min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-4 text-white">
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
+        </>
       ) : null}
     </button>
+  );
+}
+
+/** 单条消息卡片：未读带左侧强调条与角标。 */
+function AnnouncementCard({
+  item,
+  onMarkRead,
+  className,
+}: {
+  item: ZGateAnnouncement;
+  onMarkRead: (id: string) => void;
+  className?: string;
+}) {
+  const { intl } = useZCodeIntl();
+  const unread = !item.read;
+  return (
+    <div
+      className={cn(
+        "relative overflow-hidden rounded-lg border p-3 transition-colors",
+        unread ? "border-border bg-surface" : "border-border/60 bg-transparent",
+        className,
+      )}
+    >
+      {unread ? (
+        <span className="absolute inset-y-0 left-0 w-0.5 bg-primary" aria-hidden />
+      ) : null}
+      <div className={cn("flex items-start justify-between gap-2", unread && "pl-2")}>
+        <span className={cn("text-ui-base", unread ? "font-semibold" : "font-medium")}>
+          {item.title}
+        </span>
+        {unread ? (
+          <Badge variant="secondary" className="shrink-0">
+            {intl.formatMessage({ id: "settings.announcements.unread" })}
+          </Badge>
+        ) : null}
+      </div>
+      <div
+        className={cn(
+          "mt-1 whitespace-pre-wrap text-ui-sm text-foreground-subtle",
+          unread && "pl-2",
+        )}
+      >
+        {item.body}
+      </div>
+      {unread ? (
+        <div className="mt-2 flex justify-end pl-2">
+          <Button size="sm" variant="secondary" onClick={() => onMarkRead(item.id)}>
+            <CheckIcon />
+            {intl.formatMessage({ id: "settings.announcements.markRead" })}
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -132,51 +208,50 @@ export function ZGateAnnouncementList({
   onMarkRead: (id: string) => void;
 }) {
   const { intl } = useZCodeIntl();
+  const unreadCount = useMemo(
+    () => announcements.filter((item) => !item.read).length,
+    [announcements],
+  );
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
+      onClick={onClose}
+    >
       <div
-        className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-border bg-background shadow-xl"
+        className="relative flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-border bg-background shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <span className="text-ui-base font-medium">
-            {intl.formatMessage({ id: "settings.announcements.title" })}
-          </span>
-          <Button size="sm" variant="ghost" onClick={onClose}>
-            {intl.formatMessage({ id: "settings.announcements.close" })}
+        <AnnouncementWatermark className="-bottom-6 -right-4 h-28 w-auto rotate-[-6deg]" />
+        <div className="relative flex items-center justify-between gap-3 border-b border-border bg-surface/50 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <MegaphoneIcon className="size-4 text-foreground-subtle" />
+            <span className="text-ui-base font-semibold">
+              {intl.formatMessage({ id: "settings.announcements.title" })}
+            </span>
+            {unreadCount > 0 ? (
+              <Badge variant="secondary" className="shrink-0">
+                {unreadCount}
+              </Badge>
+            ) : null}
+          </div>
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={intl.formatMessage({ id: "settings.announcements.close" })}
+            onClick={onClose}
+          >
+            <XIcon />
           </Button>
         </div>
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+        <div className="relative min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
           {announcements.length === 0 ? (
-            <div className="py-8 text-center text-ui-sm text-foreground-subtle">
+            <div className="flex flex-col items-center gap-3 py-10 text-center text-ui-sm text-foreground-subtle">
+              <BellIcon className="size-6 opacity-40" />
               {intl.formatMessage({ id: "settings.announcements.empty" })}
             </div>
           ) : (
             announcements.map((item) => (
-              <div
-                key={item.id}
-                className={cn(
-                  "rounded-lg border border-border p-3",
-                  item.read ? "bg-transparent" : "bg-surface",
-                )}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-ui-base font-medium">{item.title}</span>
-                  {!item.read ? (
-                    <Badge variant="secondary" className="shrink-0">
-                      {intl.formatMessage({ id: "settings.announcements.unread" })}
-                    </Badge>
-                  ) : null}
-                </div>
-                <div className="mt-1 whitespace-pre-wrap text-ui-sm text-foreground-subtle">
-                  {item.body}
-                </div>
-                {!item.read ? (
-                  <Button size="sm" className="mt-2" onClick={() => onMarkRead(item.id)}>
-                    {intl.formatMessage({ id: "settings.announcements.markRead" })}
-                  </Button>
-                ) : null}
-              </div>
+              <AnnouncementCard key={item.id} item={item} onMarkRead={onMarkRead} />
             ))
           )}
         </div>
@@ -198,18 +273,21 @@ export function ZGateAnnouncementDialog({
   const { intl } = useZCodeIntl();
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-6">
-      <div className="w-full max-w-md overflow-hidden rounded-xl border border-border bg-background shadow-2xl">
-        <div className="border-b border-border px-5 py-3">
+      <div className="relative w-full max-w-md overflow-hidden rounded-xl border border-border bg-background shadow-2xl">
+        <AnnouncementWatermark className="-bottom-8 -right-2 h-32 w-auto rotate-[-6deg]" />
+        <div className="relative flex items-center gap-2 border-b border-border bg-surface/50 px-5 py-3">
+          <MegaphoneIcon className="size-4 text-foreground-subtle" />
           <span className="text-ui-base font-semibold">{announcement.title}</span>
         </div>
-        <div className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap px-5 py-4 text-ui-base/relaxed text-foreground-subtle">
+        <div className="relative max-h-[50vh] overflow-y-auto whitespace-pre-wrap px-5 py-4 text-ui-base/relaxed text-foreground-subtle">
           {announcement.body}
         </div>
-        <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
+        <div className="relative flex items-center justify-end gap-2 border-t border-border bg-surface/50 px-5 py-3">
           <Button variant="ghost" size="sm" onClick={() => onDismiss(announcement.id)}>
             {intl.formatMessage({ id: "settings.announcements.later" })}
           </Button>
           <Button size="sm" onClick={() => onMarkRead(announcement.id)}>
+            <CheckIcon />
             {intl.formatMessage({ id: "settings.announcements.markRead" })}
           </Button>
         </div>
