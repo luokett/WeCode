@@ -6,7 +6,7 @@ import { basename, join, win32 } from "node:path";
 import { homedir } from "node:os";
 import {
   DATA_BASE_DIR_FORBIDDEN_WINDOWS_INSTALL_DIR_ERROR_CODE,
-  ZCODE_AGENT_RUNTIME,
+  joinZCodeDataRoot,
 } from "@zcode/shared";
 
 let _dataBaseDir: string | null = null;
@@ -42,9 +42,15 @@ export function getDataBaseDir(): string {
   return defaultDataBaseDir;
 }
 
-/** {dataBaseDir}/.zcode */
+/**
+ * {dataBaseDir}/.zcode
+ *
+ * 目录段名由 joinZCodeDataRoot 解析：官方是 `.zcode`，WeCode 打包版是 `.wecode`
+ * （由主进程早期写入 ZCODE_DATA_ROOT_DIR_NAME）。这样 WeCode 的数据直接落在
+ * `~/.wecode/{v2,cli,...}`，不会出现 `~/.wecode/.zcode` 这种嵌一套官方目录名的结构。
+ */
 export function getZCodeDataRootDir(): string {
-  return join(getDataBaseDir(), ".zcode");
+  return joinZCodeDataRoot(getDataBaseDir());
 }
 
 /** 非项目对话共享的真实工作目录；默认 ~/.zcode/workspace/default。 */
@@ -227,24 +233,25 @@ export function getLegacyDeletedTaskSessionSnapshotPath(
 }
 
 /**
- * GLM（唯一 agent provider）的配置目录：~/.zcode/cli。
+ * GLM（唯一 agent provider）的配置目录：{数据根}/cli。
  * Bugfix：GLM 配置改为直接读写新版 zcode-cli 的全局配置目录，不做 workspace 隔离，
  * 避免同机不同工作区配置漂移。
+ *
+ * 官方语义是 `{数据根}/.zcode/cli`（即 nativeConfigDir），这里改走 joinZCodeDataRoot：
+ * 官方下结果不变，WeCode 打包版落到 `~/.wecode/cli` 而不是 `~/.wecode/.zcode/cli`。
  */
 export function getProviderWorkspaceConfigDir(): string {
-  return ZCODE_AGENT_RUNTIME.nativeConfigDir
-    ? join(getDataBaseDir(), ZCODE_AGENT_RUNTIME.nativeConfigDir)
-    : join(getDataBaseDir(), ".zcode", "cli");
+  return joinZCodeDataRoot(getDataBaseDir(), "cli");
 }
 
 /**
- * Copy the .zcode/v2 data directory from one base dir to another.
+ * Copy the {数据根}/v2 data directory from one base dir to another.
  * Excludes setting.json and its transient atomic-write siblings — bootstrap
  * state must only live at the default homedir location.
  */
 export async function copyDataDirectory(oldBaseDir: string, newBaseDir: string): Promise<void> {
-  const oldDir = join(oldBaseDir, ".zcode", "v2");
-  const newDir = join(newBaseDir, ".zcode", "v2");
+  const oldDir = joinZCodeDataRoot(oldBaseDir, "v2");
+  const newDir = joinZCodeDataRoot(newBaseDir, "v2");
   await cp(oldDir, newDir, {
     recursive: true,
     force: false,

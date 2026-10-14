@@ -29,6 +29,19 @@ vi.mock("@zcode/shared", () => ({
   ZCODE_BUILD_COMMIT_ID_ENV: "ZCODE_BUILD_COMMIT_ID",
   ZCODE_RUNTIME_ENV_KEY: "ZCODE_RUNTIME_ENV",
   ZCODE_TOOL_ENV_PASSTHROUGH_ENV_KEY: "ZCODE_TOOL_ENV_PASSTHROUGH_JSON",
+  // 数据根目录段名：WeCode 打包版改成 `.wecode`。用真实实现，
+  // 让 bootstrap 与环境拼装走和生产同一套解析规则。
+  ZCODE_DATA_ROOT_DIR_NAME_ENV: "ZCODE_DATA_ROOT_DIR_NAME",
+  DEFAULT_ZCODE_DATA_ROOT_DIR_NAME: ".zcode",
+  resolveZCodeDataRootDirName: (env: Record<string, string | undefined> = process.env) => {
+    const raw = env.ZCODE_DATA_ROOT_DIR_NAME;
+    return raw === undefined ? ".zcode" : raw.trim();
+  },
+  joinZCodeDataRoot: (baseDir: string, ...segments: string[]) => {
+    const raw = process.env.ZCODE_DATA_ROOT_DIR_NAME;
+    const dirName = raw === undefined ? ".zcode" : raw.trim();
+    return join(baseDir, ...(dirName ? [dirName] : []), ...segments);
+  },
   ZCODE_AGENT_RUNTIME: {
     binaryKind: "native-binary",
     binaryEnvVar: "GLM_BINARY_PATH",
@@ -145,6 +158,8 @@ vi.mock("@zcode/shared", () => ({
 vi.mock("@zcode/services/node", () => ({
   getAppConfigDir: vi.fn(() => "/mock/config"),
   getDataBaseDir: vi.fn(() => "/mock/db"),
+  // WeCode 数据根引导在最早期的模块副作用里会复位基准目录。
+  setDataBaseDir: vi.fn(),
   ZCODE_CUA_BUNDLED_HELPER_APP_PATH_ENV: "ZCODE_CUA_BUNDLED_HELPER_APP_PATH",
   ZCODE_WINDOWS_APP_INSTALL_DIR_ENV: "ZCODE_WINDOWS_APP_INSTALL_DIR",
 }));

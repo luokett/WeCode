@@ -17,6 +17,7 @@ import type {
 } from "@zcode/shared";
 import type { McpConfigKeyName } from "./types.js";
 import { isRecord, readJsonObject, writeTextAtomic } from "./utils.js";
+import { resolveZCodeDataRootDirName } from "@zcode/shared";
 import { migrateLegacyCommonMcp } from "./legacy.js";
 
 // 重新导出类型和函数
@@ -37,7 +38,7 @@ interface DirectoryMcpDescriptor {
 const ZCODE_MCP_DESCRIPTOR: DirectoryMcpDescriptor = {
   source: "zcodeagentmcp",
   directorySource: "zcode",
-  userConfigDirSegments: [".zcode", "cli"],
+  userConfigDirSegments: [resolveZCodeDataRootDirName(), "cli"],
   workspaceConfigDirSegments: [".zcode"],
   fileName: "config.json",
   format: "json",

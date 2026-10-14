@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { resolveActiveWeCodeDataBaseDir } from "./wecodeDataDirBootstrap.js";
+import { joinZCodeDataRoot } from "@zcode/shared";
 
 interface ChromiumHardwareAccelerationApp {
   disableHardwareAcceleration(): void;
@@ -10,13 +9,14 @@ interface ChromiumHardwareAccelerationApp {
 export function resolveChromiumHardwareAccelerationSettingsFile(
   homePath: string = homedir(),
 ): string {
-  // WeCode 打包版数据根隔离到 ~/.wecode 时，必须读自己的 setting.json，
-  // 否则会继承官方客户端 ~/.zcode/v2/setting.json 的硬件加速开关。
-  const isolatedRoot = resolveActiveWeCodeDataBaseDir();
-  if (isolatedRoot) {
-    return join(isolatedRoot, ".zcode", "v2", "setting.json");
-  }
-  return join(homePath, ".zcode", "v2", "setting.json");
+  // 必须读**自己的** setting.json，否则会继承官方客户端 ~/.zcode/v2/setting.json
+  // 的硬件加速开关。
+  //
+  // 隔离方案是改目录段名（`.zcode` → `.wecode`）而非改基准目录，所以这里统一用
+  // joinZCodeDataRoot(homePath)：隔离态得到 ~/.wecode/v2/setting.json，
+  // 非隔离态得到 ~/.zcode/v2/setting.json。刻意不用 getDataBaseDir()：
+  // bootstrap 状态按设计只存在于默认家目录，不受自定义数据根影响。
+  return joinZCodeDataRoot(homePath, "v2", "setting.json");
 }
 
 export function extractBootstrapChromiumHardwareAccelerationEnabled(rawValue: unknown): boolean {

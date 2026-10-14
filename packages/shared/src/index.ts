@@ -283,6 +283,7 @@ export * from "./command-types.js";
 export * from "./plugin-marketplaces.js";
 export * from "./lineChangeStat.js";
 export * from "./process-names.js";
+export * from "./data-root-dir.js";
 export * from "./mcp.js";
 export * from "./runtime-tool-runtime.js";
 export * from "./git.js";

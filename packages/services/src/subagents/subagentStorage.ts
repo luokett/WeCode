@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { joinZCodeDataRoot } from "@zcode/shared";
 import { getZCodeDataRootDir } from "../paths.js";
 
 const HOME_PREFIX = "~/";
@@ -64,7 +65,7 @@ async function readUserCliConfig(
  */
 function getUserCliConfigPath(options?: SubagentStorageOptions): string {
   if (options?.homeDir && options.homeDir.trim().length > 0) {
-    return join(options.homeDir, ".zcode", "cli");
+    return joinZCodeDataRoot(options.homeDir, "cli");
   }
   return join(getZCodeDataRootDir(), "cli");
 }

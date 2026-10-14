@@ -1,23 +1,29 @@
 /**
  * WeCode 独立数据目录引导（自有文件；移植官方更新时不要被覆盖）。
  *
- * 问题：WeCode 与用户已装的官方 ZCode 共用 `~/.zcode/v2/`，两者同时运行会写同一份
+ * 问题：WeCode 与用户已装的官方 ZCode 共用 `~/.zcode/`，两者同时运行会写同一份
  * SQLite 与凭据，互相干扰；「额度管理器」切换账号也会改到官方客户端的登录态。
  *
- * 方案：打包版把数据根切到 `~/.wecode`，与官方彻底隔离。
- * - 只对打包版生效：开发态沿用官方引导，便于继承登录态调试
- * - 用户/环境显式指定过数据根时尊重其选择
- * - 不走官方「读 ~/.zcode/v2/setting.json」那条路，避免继承官方客户端的自定义目录
+ * 方案：打包版把**数据根目录段名**从官方写死的 `.zcode` 换成 `.wecode`
+ * （通过 ZCODE_DATA_ROOT_DIR_NAME 下发），于是数据落在 `~/.wecode/{v2,cli,...}`。
  *
- * 数据最终落点：`{base}/.zcode/v2`。base 设为 `~/.wecode` 后即
- * `~/.wecode/.zcode/v2`——与官方 `~/.zcode/v2` 完全隔离。
- * （不改官方 paths.ts 里硬编码的 `.zcode` 目录名，把官方更新冲突面降到零。）
+ * 为什么不是「把基准目录改成 ~/.wecode」：那样官方代码里写死的 `.zcode` 段会
+ * 拼在下面，得到 `~/.wecode/.zcode/...`——既难看，又让人以为里面还藏着一套
+ * 官方目录。改段名后结构与官方完全同构，只是名字换了：
+ *
+ *   官方：~/.zcode/{v2,cli,skills,...}
+ *   WeCode：~/.wecode/{v2,cli,skills,...}
+ *
+ * 仍然只对打包版生效：开发态沿用官方引导，便于继承登录态调试；
+ * 用户/环境显式指定过数据根（ZCODE_DATA_BASE_DIR）时尊重其选择。
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { app } from "electron";
+import { ZCODE_DATA_ROOT_DIR_NAME_ENV } from "@zcode/shared";
 import { setDataBaseDir } from "@zcode/services/node";
 import { applyEarlyDataBaseDirBootstrap } from "./desktopDataBaseDirBootstrap.js";
+import { migrateLegacyNestedDataDir } from "./wecodeDataDirMigration.js";
 
 /** WeCode 专属数据根目录名（对应官方的 `.zcode`）。 */
 export const WECODE_DATA_ROOT_DIR_NAME = ".wecode";
@@ -45,13 +51,13 @@ export function isWeCodeDataDirIsolated(): boolean {
 }
 
 /**
- * WeCode 打包版的 setting.json 路径（`~/.wecode/.zcode/v2/setting.json`）。
+ * WeCode 打包版的 setting.json 路径（`~/.wecode/v2/setting.json`）。
  *
  * 供 main 进程最早期引导（硬件加速等）读取**自己的**配置，
  * 而不是官方客户端 `~/.zcode/v2/setting.json`。
  */
 export function resolveWeCodeSettingsFilePath(homePath: string = homedir()): string {
-  return join(resolveWeCodeDataBaseDir(homePath), ".zcode", "v2", "setting.json");
+  return join(resolveWeCodeDataBaseDir(homePath), "v2", "setting.json");
 }
 
 /** 当前生效的数据根：隔离时用 WeCode 目录，否则返回 null 表示沿用官方逻辑。 */
@@ -72,7 +78,7 @@ export function resolveWeCodeCliStorageEnv(homePath: string = homedir()): Record
   if (!isWeCodeDataDirIsolated()) {
     return {};
   }
-  const dataRoot = join(resolveWeCodeDataBaseDir(homePath), ".zcode");
+  const dataRoot = resolveWeCodeDataBaseDir(homePath);
   return {
     ZCODE_STORAGE_DIR: dataRoot,
     ZCODE_SESSION_DB_PATH: join(dataRoot, "cli", "db", "db.sqlite"),
@@ -84,12 +90,23 @@ export function resolveWeCodeCliStorageEnv(homePath: string = homedir()): Record
  *
  * 必须早于 logger / crashReporter 建目录，也早于官方从 setting.json 读取自定义目录，
  * 否则日志与 crash dump 会落在两套路径里。
+ *
+ * 注意：这里改的是**目录段名**（`.zcode` → `.wecode`），不调用 setDataBaseDir，
+ * 基准目录仍是家目录；services 的 getZCodeDataRootDir() 会据此得到 `~/.wecode`。
+ * 这样主进程与 CLI/services 用同一份规则，不会出现一边写 `~/.wecode`、
+ * 一边写 `~/.wecode/.zcode` 的路径分裂。
  */
 export function applyWeCodeDataDirBootstrap(): void {
   if (isWeCodeDataDirIsolated()) {
-    // setDataBaseDir 优先于 env 与 homedir；后续 desktopRuntimeEnv 会据此把
-    // ZCODE_DATA_BASE_DIR 下发给 host/agent 子进程，保证全链路同一数据根。
-    setDataBaseDir(resolveWeCodeDataBaseDir());
+    // 旧布局（~/.wecode/.zcode/*）先搬到新布局（~/.wecode/*），
+    // 必须在任何路径被读取之前完成，否则会读到空目录。
+    migrateLegacyNestedDataDir(resolveWeCodeDataBaseDir());
+    process.env[ZCODE_DATA_ROOT_DIR_NAME_ENV] = WECODE_DATA_ROOT_DIR_NAME;
+    // 显式清掉可能从 shell 继承的自定义数据根，避免 services 侧 envDataBaseDir
+    // 在模块加载时已被捕获成非家目录值，导致 joinZCodeDataRoot 拼到错的地方。
+    delete process.env.ZCODE_DATA_BASE_DIR;
+    // 显式置空：joinZCodeDataRoot 已带上 `.wecode` 段，无需再叠加基准目录。
+    setDataBaseDir(null);
     return;
   }
   // 开发态或用户显式配置：沿用官方引导（读 ~/.zcode/v2/setting.json 的覆盖项）。

@@ -38,6 +38,7 @@ import {
 } from "./remoteCdn.js";
 import { getElectronAppPath, isElectronAppPackaged } from "./desktopElectronApp.js";
 import { resolveWeCodeCliStorageEnv } from "./wecodeDataDirBootstrap.js";
+import { joinZCodeDataRoot } from "@zcode/shared";
 
 declare const __ZCODE_PACKAGED_AGENT_TELEMETRY_ENV__: Readonly<Record<string, string>> | undefined;
 
@@ -518,7 +519,7 @@ export function buildHostProcessEnv(hostProcessLocalEnv: Record<string, string>)
             )
           ? rawInheritedEnv.ZCODE_CUA_BUNDLED_HELPER_APP_PATH?.trim() ||
             join(
-              rawInheritedEnv.ZCODE_HOME?.trim() || join(homedir(), ".zcode"),
+              rawInheritedEnv.ZCODE_HOME?.trim() || joinZCodeDataRoot(homedir()),
               "computer-use",
               "dev",
               DEV_HELPER_APP_NAME,

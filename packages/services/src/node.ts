@@ -15,6 +15,7 @@ import {
 import { getAppConfigDir as resolveAppConfigDir, getZCodeDataRootDir } from "./paths.js";
 import {
   buildLocalMediaPreviewUrl,
+  joinZCodeDataRoot,
   type DynamicWorkflowMode,
   type ProviderProvisioningTrigger,
 } from "@zcode/shared";
@@ -1072,7 +1073,7 @@ export function hasGlobalCliZCodeCuaServer(env: NodeJS.ProcessEnv = process.env)
   // 用户级 CLI 配置跟数据根走（WeCode 打包版是 ~/.wecode/.zcode/cli/config.json）；
   // 显式传了 HOME 的调用方仍按传入的 home 解析，不改变既有语义。
   const configPath = env.HOME?.trim()
-    ? join(env.HOME.trim(), ".zcode", "cli", "config.json")
+    ? joinZCodeDataRoot(env.HOME.trim(), "cli", "config.json")
     : join(getZCodeDataRootDir(), "cli", "config.json");
   let parsed: unknown;
   try {

@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { joinZCodeDataRoot } from "@zcode/shared";
 
 /**
  * ZCode 数据根（等价于官方 `~/.zcode`）。
@@ -11,7 +12,7 @@ import { basename, dirname, join } from "node:path";
 export function resolveZCodeDataRoot(env: NodeJS.ProcessEnv = process.env): string {
   const configured = env.ZCODE_STORAGE_DIR?.trim();
   if (!configured) {
-    return join(homedir(), ".zcode");
+    return joinZCodeDataRoot(homedir());
   }
   return basename(configured) === "cli" ? dirname(configured) : configured;
 }
