@@ -1335,9 +1335,10 @@ function RootInner({
 }
 
 /**
- * 应用背景水印：会话页与设置页正中间的品牌 W 字标。
+ * 应用背景水印：会话页与设置页右下角的品牌 W 字标。
  *
- * 纯装饰：`pointer-events-none` 不吃点击，4% 透明度只当底纹、不影响文字可读性。
+ * 与消息通知弹层同款摆法（负偏移 + 轻微倾斜，贴着右下角出血），
+ * `pointer-events-none` 不吃点击，4% 透明度只当底纹、不影响文字可读性。
  * 挂在 OccupationOnboarding 的 children 里 —— 引导页/登录页不会显示。
  */
 function AppBackgroundWatermark() {
@@ -1345,9 +1346,9 @@ function AppBackgroundWatermark() {
     <div
       aria-hidden="true"
       data-testid="app-background-watermark"
-      className="pointer-events-none absolute inset-0 z-30 flex select-none items-center justify-center"
+      className="pointer-events-none absolute inset-0 z-30 select-none overflow-hidden"
     >
-      <ZCodeWordmarkLogo className="h-20 w-auto text-foreground opacity-[0.04] lg:h-28" />
+      <ZCodeWordmarkLogo className="absolute -bottom-6 -right-4 h-28 w-auto rotate-[-6deg] text-foreground opacity-[0.04]" />
     </div>
   );
 }
