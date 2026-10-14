@@ -8,8 +8,13 @@
  * 为什么用环境变量而不是常量：桌面主进程在启动最早期（wecodeDataDirBootstrap）
  * 写入一次，main/services/host/CLI/agent 全链路读写同一个值，保证不会把数据
  * 劈成两套路径（主进程写 `~/.wecode`、CLI 却写 `~/.wecode/.zcode` 这种）。
+ *
+ * 为什么路径拼接自己写、不用 `node:path`：本模块会被 `@zcode/shared` 的 barrel
+ * 重新导出，而那个 barrel 同时是沙箱 preload 的依赖。沙箱里只允许 require
+ * electron / events / timers / url，一旦本模块 import `node:path`，打包产物就会在
+ * preload 顶层留下 `require("path")`，preload 加载失败会让整个界面白屏
+ * （初始页面一个字都没有）。所以这里只做纯字符串拼接，不碰任何 node 内建模块。
  */
-import { join } from "node:path";
 
 export const ZCODE_DATA_ROOT_DIR_NAME_ENV = "ZCODE_DATA_ROOT_DIR_NAME";
 
@@ -34,6 +39,19 @@ export function resolveZCodeDataRootDirName(
 }
 
 /**
+ * 平台分隔符。本模块不能 import `node:path`（见文件头注释），但官方语义就是
+ * `path.join`，输出必须逐字节一致（单测直接拿 `join(...)` 比对），所以这里按
+ * `process.platform` 取。`typeof process` 守卫是防止模块被打到浏览器侧时直接抛错。
+ */
+const PATH_SEPARATOR =
+  typeof process === "undefined" || process.platform !== "win32" ? "/" : "\\";
+
+/** 按 `node:path.join` 的拆段规则：忽略空段与 `.`，两种分隔符一视同仁。 */
+function splitPathSegments(value: string): string[] {
+  return value.split(/[\\/]+/).filter((piece) => piece.length > 0 && piece !== ".");
+}
+
+/**
  * 在给定基准目录下拼出数据根路径（等价官方 `join(baseDir, ".zcode")`）。
  *
  * 所有「用户级数据根」的拼接都应改用这个函数：官方走 `.zcode`，
@@ -44,5 +62,30 @@ export function joinZCodeDataRoot(
   ...segments: string[]
 ): string {
   const dirName = resolveZCodeDataRootDirName();
-  return join(baseDir, ...(dirName ? [dirName] : []), ...segments);
+  const pieces: string[] = [];
+  for (const value of [baseDir, dirName, ...segments]) {
+    if (!value) continue;
+    pieces.push(...splitPathSegments(value));
+  }
+  if (pieces.length === 0) {
+    return "";
+  }
+  const joined = pieces.join(PATH_SEPARATOR);
+  return resolveRootPrefix(baseDir) + joined;
+}
+
+/**
+ * 拆段后会丢掉的开头分隔符，按情况补回来：
+ * - UNC（`\\server\share`）补两个
+ * - POSIX 绝对路径（`/home/u`）补一个
+ * - Windows 盘符（`C:\Users\x`）不用补，盘符本身就在第一段里
+ */
+function resolveRootPrefix(baseDir: string): string {
+  if (/^[\\/]{2}[^\\/]/.test(baseDir)) {
+    return PATH_SEPARATOR + PATH_SEPARATOR;
+  }
+  if (/^[\\/]/.test(baseDir) && !/^[A-Za-z]:/.test(baseDir)) {
+    return PATH_SEPARATOR;
+  }
+  return "";
 }

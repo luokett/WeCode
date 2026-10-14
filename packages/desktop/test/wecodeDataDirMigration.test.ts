@@ -68,4 +68,49 @@ describe("migrateLegacyNestedDataDir", () => {
     expect(migrateLegacyNestedDataDir(root)).toBe(false);
     expect(existsSync(join(root, ".zcode"))).toBe(false);
   });
+
+  it("把 setting.json 里指向旧根的路径改成新根", () => {
+    const root = sandbox();
+    const legacyWorkspace = join(root, ".zcode", "workspace", "default");
+    const legacyCli = join(root, ".zcode", "cli", "log");
+    mkdirSync(join(root, ".zcode", "v2"), { recursive: true });
+    writeFileSync(
+      join(root, ".zcode", "v2", "setting.json"),
+      JSON.stringify({
+        lastWorkspaceSession: [{ kind: "local", workspacePath: legacyWorkspace }],
+        recentProjects: [legacyWorkspace, legacyCli, "D:\\other"],
+      }),
+    );
+
+    expect(migrateLegacyNestedDataDir(root)).toBe(true);
+
+    const settings = JSON.parse(readFileSync(join(root, "v2", "setting.json"), "utf8"));
+    expect(settings.lastWorkspaceSession[0].workspacePath).toBe(join(root, "workspace", "default"));
+    expect(settings.recentProjects[0]).toBe(join(root, "workspace", "default"));
+    expect(settings.recentProjects[1]).toBe(join(root, "cli", "log"));
+    // 不是旧根下的路径不能被误伤
+    expect(settings.recentProjects[2]).toBe("D:\\other");
+  });
+
+  it("旧目录早搬走了也修配置，且重复执行不再改动", () => {
+    const root = sandbox();
+    const stale = join(root, ".zcode", "workspace", "default");
+    mkdirSync(join(root, "v2"), { recursive: true });
+    const settingsFile = join(root, "v2", "setting.json");
+    writeFileSync(
+      settingsFile,
+      JSON.stringify({ lastWorkspaceSession: [{ kind: "local", workspacePath: stale }] }),
+    );
+
+    // 没有旧目录：不搬文件，但配置里的旧路径仍要被改掉
+    expect(migrateLegacyNestedDataDir(root)).toBe(false);
+    const rewritten = readFileSync(settingsFile, "utf8");
+    expect(JSON.parse(rewritten).lastWorkspaceSession[0].workspacePath).toBe(
+      join(root, "workspace", "default"),
+    );
+
+    // 幂等：再跑一次内容不变
+    migrateLegacyNestedDataDir(root);
+    expect(readFileSync(settingsFile, "utf8")).toBe(rewritten);
+  });
 });
