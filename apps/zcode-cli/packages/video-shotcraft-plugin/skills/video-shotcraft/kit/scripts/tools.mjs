@@ -29,7 +29,8 @@ export const ffprobePath = () => resolveBinary("FFPROBE_PATH", "ffprobe");
 
 /** 跑一条命令；失败时打印可读原因并退出。 */
 export function run(cmd, argv, label, options = {}) {
-  const r = spawnSync(cmd, argv, { encoding: "utf-8" });
+  // maxBuffer：长音频解成 PCM 会远超默认 1MB（曾以 ENOBUFS 把测量脚本打断）
+  const r = spawnSync(cmd, argv, { encoding: "utf-8", maxBuffer: options.maxBuffer ?? 64 * 1024 * 1024 });
   if (r.status !== 0) {
     console.error(`[tools] ${label} 失败：${(r.stderr || String(r.error)).slice(0, 400)}`);
     process.exit(1);
