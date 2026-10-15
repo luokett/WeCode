@@ -33,12 +33,29 @@ bass-hit-short / whoosh-big）独立测得 **+1.28 / +1.29 / +1.28 / +1.29** —
 - 在渲染层统一扣除，不要在每条音效上各调一次。
 - 补偿后复测 8 条音效：**最大残差 0.48 帧（16ms）**，已到整数帧的理论极限。
 
-## 4. 旁白 TTS：本机现状
+## 4. 旁白 TTS：已打通（必须走镜像装 edge-tts）
 
-- 本机只有 Windows SAPI 的 Huihui（zh-CN），机械感明显；
-- PyPI 被 SSL 拦截，`pip install edge-tts` 装不上。
-- 结论：走本技能的原生形态——**屏幕字幕承担解说**（叙事字幕 62px、辅助文字 34px，
-  均过 `references/aesthetic-rules.md` 的可读性线）。要真配音需先解决 PyPI 网络。
+- 直连 PyPI 会被 SSL 拦截，**走镜像即可装上**：
+  `python -m pip install edge-tts -i https://pypi.tuna.tsinghua.edu.cn/simple`
+  （本机已验：装上 `edge-tts 7.3.1`；网络需要代理时先设 `HTTPS_PROXY`/`HTTP_PROXY`）
+- 生成旁白 + 句级字幕时间轴，直接用脚手架脚本：
+  `node starter/scripts/tts.mjs script.json --voice zh-CN-YunxiNeural`
+  → `out/audio/<id>.mp3`（已从 24kHz 单声道重采样为 **48kHz 立体声**）+ `<id>.vtt` + `timing.json`（秒/帧/采样）
+- **镜头时长按 `timing.json` 反推**，不要先写死秒数再配音（准则 S1）。
+- 备选：Windows SAPI 的 Huihui（zh-CN）机械感明显，只在镜像也装不上时才用。
+
+## 5. 脚手架与脚本（`starter/`，从已验收成片抽出来的）
+
+新片**从这里起，不要从零写**：
+
+- `starter/src/theme.ts` 设计令牌（色板/字体/缓动词汇表/ramp·stagger·lerpLog）
+- `starter/src/ui.tsx` 视觉原语（Stage/Caption/Formula/Int/Readout/Stamp/HairLine/ExposureFlash/SpotDarken/Scrim）
+- `starter/src/audio.ts` SFX 钉帧表（`OUTPUT_OFFSET` + 实测 `PEAK_LAG` + `from = 峰值帧 − PEAK_LAG − OUTPUT_OFFSET`）
+- `starter/scripts/tts.mjs` 旁白+字幕时间轴；`starter/scripts/qa.mjs` 工程闸门（分辨率/帧率/时长/音轨/48kHz，可抽静帧）；`starter/scripts/batch.mjs` 批量出片（jobs.json → N 支）
+- ffmpeg/ffprobe 位置由 `starter/scripts/tools.mjs` 自动解析（环境变量 → PATH → `D:\VideoTools\ffmpeg\bin`）
+
+用法见 `starter/README.md`。
+
 
 ## 5. BGM：本包已内置 5 首
 

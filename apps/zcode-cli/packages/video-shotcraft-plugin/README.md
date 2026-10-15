@@ -7,8 +7,10 @@
 - 内容：技能说明 + 125 张镜头配方卡 + 已验收模板工程 + 镜头实现源码（demos）+ 镜头预览 + 音效 + **5 首 BGM**
 - 体积：约 59 MB
 - 实测产物：本机用本技能做出过一支完整成片（托里拆利小号，32.4s/1080p/带音效与 BGM）；
-  实测踩坑与常数（Windows 大小写文件名、音效峰值钉帧、+1.28 帧 AAC priming 偏移）见
+  实测踩坑与常数（Windows 大小写文件名、音效峰值钉帧、+1.28 帧 AAC priming 偏移、TTS 镜像安装）见
   `skills/video-shotcraft/references/wecode-notes.md`
+- **脚手架**：`skills/video-shotcraft/starter/`（从上述成片抽出的设计令牌 + 视觉原语 + SFX 钉帧表
+  + 旁白/工程闸门/批量三个脚本），新片从这里起，别从零写
 
 ## 为什么选它
 

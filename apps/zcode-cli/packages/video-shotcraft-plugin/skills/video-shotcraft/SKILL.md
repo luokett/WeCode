@@ -12,7 +12,10 @@ description: Create cinematic product videos from shot recipe cards, a validated
 > - 未随包提供：`workbench/`（Motion Workbench UI）、`jianying-export/`（剪映草稿导出）、
 >   `publish/`（社交上传脚本）——流程里遇到这几步可跳过。
 > - **动手前先读 `references/wecode-notes.md`**：Windows 文件名大小写坑、音效按峰值钉帧、
->   实测的输出音轨偏移 +1.28 帧（AAC priming）、TTS/BGM 现状、视频逐帧自检做法。
+>   实测的输出音轨偏移 +1.28 帧（AAC priming）、旁白 TTS 走镜像装 edge-tts 的做法、视频逐帧自检做法。
+> - **新片从 `starter/` 起，不要从零写**：已验收的设计令牌（`theme.ts`）、视觉原语（`ui.tsx`）、
+>   SFX 钉帧表（`audio.ts`），以及 `scripts/` 里的旁白（`tts.mjs`）、工程闸门（`qa.mjs`）、
+>   批量出片（`batch.mjs`）——用法见 `starter/README.md`。
 
 # video-shotcraft：电影感产品视频制作
 

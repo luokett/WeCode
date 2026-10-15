@@ -23,5 +23,8 @@
 ## 本项目的修改
 
 - `SKILL.md` 顶部追加「WeCode 环境适配」小节（本机 ffmpeg 路径、浏览器复用、渲染命令、踩坑索引），其余内容保持上游原样。
-- 新增 `references/wecode-notes.md`（本项目实测踩坑与常数：Windows 大小写文件名、音效峰值钉帧、+1.28 帧 AAC priming 偏移、TTS/BGM 现状、视频逐帧自检）。
+- 新增 `references/wecode-notes.md`（本项目实测踩坑与常数：Windows 大小写文件名、音效峰值钉帧、+1.28 帧 AAC priming 偏移、TTS 镜像安装、视频逐帧自检）。
+- 新增 `starter/`（**非上游内容**）：从本机已验收成片（托里拆利小号）抽出的可复用基座——
+  设计令牌、视觉原语、SFX 钉帧表，以及旁白（`scripts/tts.mjs`）、工程闸门（`scripts/qa.mjs`）、
+  批量出片（`scripts/batch.mjs`）三个脚本；版权归本项目。
 - 未修改任何上游镜头卡、模板与 demos 源码。
