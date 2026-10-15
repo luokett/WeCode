@@ -4,8 +4,11 @@
 让模型**写代码（Remotion）逐帧画出电影感产品视频**，不是接 API 出片。
 
 - 许可：Apache-2.0（上游可商用），出处与省略项见 `skills/video-shotcraft/LICENSE.md`
-- 内容：技能说明 + 124 张镜头配方卡 + 已验收模板工程 + 镜头实现源码（demos）+ 镜头预览 + 音效资产
-- 体积：约 35 MB
+- 内容：技能说明 + 125 张镜头配方卡 + 已验收模板工程 + 镜头实现源码（demos）+ 镜头预览 + 音效 + **5 首 BGM**
+- 体积：约 59 MB
+- 实测产物：本机用本技能做出过一支完整成片（托里拆利小号，32.4s/1080p/带音效与 BGM）；
+  实测踩坑与常数（Windows 大小写文件名、音效峰值钉帧、+1.28 帧 AAC priming 偏移）见
+  `skills/video-shotcraft/references/wecode-notes.md`
 
 ## 为什么选它
 

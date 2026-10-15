@@ -11,16 +11,17 @@
 
 `SKILL.md`、`references/`（镜头配方卡 + 工作流/美学/卡点/评审规则）、`template/`（已验收的 Remotion 模板工程）、
 `shot-polish/`、`demos/`（镜头卡对应的可复用实现源码）、`gallery/`（镜头预览）、
-`assets/audio/sfx`（转场/动作音效，出处见 `assets/audio/ATTRIBUTION.md`）、`assets/brand`、`assets/lib`、`assets/scripts`。
+`assets/audio/sfx`（转场/动作音效）、`assets/audio/bgm`（5 首背景音乐，Mixkit license）、
+`assets/brand`、`assets/lib`、`assets/scripts`；音频出处见 `assets/audio/ATTRIBUTION.md`。
 
 ## 本目录未包含（有意省略，避免安装包膨胀）
 
-- `assets/readme/`（README 配图）、`assets/audio/bgm/`（背景音乐，本项目倾向自合成离线 BGM）、
-  `videos/`、`workbench/`（Motion Workbench UI）、`publish/`（社交平台上传脚本）、
-  `jianying-export/`（剪映草稿导出）、`agents/`（上游为 Codex 准备的 agent 清单）。
+- `assets/readme/`（README 配图）、`videos/`、`workbench/`（Motion Workbench UI）、
+  `publish/`（社交平台上传脚本）、`jianying-export/`（剪映草稿导出）、`agents/`（上游为 Codex 准备的 agent 清单）。
 - 若技能流程提到上述产物（如剪映草稿、Workbench），按需跳过即可。
 
 ## 本项目的修改
 
-- `SKILL.md` 顶部追加「WeCode 环境适配」小节（本机 ffmpeg 路径、浏览器复用、渲染命令），其余内容保持上游原样。
+- `SKILL.md` 顶部追加「WeCode 环境适配」小节（本机 ffmpeg 路径、浏览器复用、渲染命令、踩坑索引），其余内容保持上游原样。
+- 新增 `references/wecode-notes.md`（本项目实测踩坑与常数：Windows 大小写文件名、音效峰值钉帧、+1.28 帧 AAC priming 偏移、TTS/BGM 现状、视频逐帧自检）。
 - 未修改任何上游镜头卡、模板与 demos 源码。

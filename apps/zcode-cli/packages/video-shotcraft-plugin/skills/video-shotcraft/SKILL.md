@@ -9,8 +9,10 @@ description: Create cinematic product videos from shot recipe cards, a validated
 > - 本机已有 ffmpeg 9.0.1：`D:\VideoTools\ffmpeg\bin\ffmpeg.exe`（含 x264/x265/libass/nvenc），
 >   音频裁剪、卡点、混音、编码都可直接用它，不要再装一份。
 > - 旁白 TTS 可用 Python + `edge-tts`（`--write-subtitles` 能拿到分句时间轴，免 Whisper）。
-> - 未随包提供：`assets/audio/bgm/`（背景音乐，建议自合成离线 BGM）、`workbench/`（Motion Workbench UI）、
->   `jianying-export/`（剪映草稿导出）、`publish/`（社交上传脚本）——流程里遇到这几步可跳过。
+> - 未随包提供：`workbench/`（Motion Workbench UI）、`jianying-export/`（剪映草稿导出）、
+>   `publish/`（社交上传脚本）——流程里遇到这几步可跳过。
+> - **动手前先读 `references/wecode-notes.md`**：Windows 文件名大小写坑、音效按峰值钉帧、
+>   实测的输出音轨偏移 +1.28 帧（AAC priming）、TTS/BGM 现状、视频逐帧自检做法。
 
 # video-shotcraft：电影感产品视频制作
 
