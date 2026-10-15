@@ -712,27 +712,6 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
           </div>
         ) : (
           <>
-            {/* 充值金额：1 元 = 100 积分，无赠送 */}
-            <div className="flex items-center gap-2">
-              <Input
-                type="number"
-                min="1"
-                step="1"
-                value={amountYuan}
-                onChange={(e) => {
-                  setAmountYuan(e.target.value);
-                  setError(null);
-                  setNotice(null);
-                }}
-                placeholder={intl.formatMessage({
-                  id: "settings.accountBilling.rechargeAmountLabel",
-                })}
-                className="max-w-40"
-              />
-              <span className="text-ui-sm text-foreground-subtle">
-                {intl.formatMessage({ id: "settings.accountBilling.rechargeAmountHint" })}
-              </span>
-            </div>
 
             {pay ? (
               <div className="space-y-2 rounded-lg border border-border bg-surface p-3 text-ui-sm">
@@ -797,12 +776,34 @@ function WeCodeRechargeCard({ onBalanceChanged }: { onBalanceChanged?: () => voi
               </div>
             ) : null}
 
+            {/* 备注（可选）单独一行：它原来贴在提交按钮左边，用户会把金额填进这个框，
+                于是 amountYuan 一直是空串、任何数额都报「至少 1 元」。 */}
+            <Input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={intl.formatMessage({ id: "settings.accountBilling.rechargeNote" })}
+            />
+
+            {/* 金额框紧挨提交按钮：和用户「填金额 → 点提交」的直觉一致。1 元 = 100 积分，无赠送 */}
             <div className="flex items-center gap-2">
               <Input
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder={intl.formatMessage({ id: "settings.accountBilling.rechargeNote" })}
+                type="number"
+                min="1"
+                step="1"
+                value={amountYuan}
+                onChange={(e) => {
+                  setAmountYuan(e.target.value);
+                  setError(null);
+                  setNotice(null);
+                }}
+                placeholder={intl.formatMessage({
+                  id: "settings.accountBilling.rechargeAmountLabel",
+                })}
+                className="max-w-40"
               />
+              <span className="text-ui-sm text-foreground-subtle">
+                {intl.formatMessage({ id: "settings.accountBilling.rechargeAmountHint" })}
+              </span>
               <Button
                 size="sm"
                 disabled={busy}
