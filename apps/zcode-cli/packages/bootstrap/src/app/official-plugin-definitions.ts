@@ -246,6 +246,29 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     version: "0.1.1",
   },
   {
+    // 内容型插件（无 MCP server、无系统依赖）：代码出片技能，装好即可用，不必先手动启用。
+    defaultEnabled: true,
+    listing: {
+      author: ZAI_AUTHOR,
+      category: "productivity",
+      displayName: "Video Shotcraft",
+      displayName_i18n: { "zh-CN": "视频制作（代码出片）" },
+      description_i18n: {
+        "zh-CN":
+          "用镜头配方卡 + Remotion 代码逐帧画出电影感视频；含脚手架、旁白 TTS、工程闸门与批量出片。",
+      },
+    },
+    name: "video-shotcraft",
+    requiredSeedPaths: ["skills/video-shotcraft/SKILL.md"],
+    rootCandidates: [
+      "packages/video-shotcraft-plugin",
+      "../video-shotcraft-plugin",
+      "../../video-shotcraft-plugin",
+      "../../../video-shotcraft-plugin",
+    ],
+    version: "0.1.0",
+  },
+  {
     listing: {
       author: ZAI_AUTHOR,
       category: "developer-tools",
