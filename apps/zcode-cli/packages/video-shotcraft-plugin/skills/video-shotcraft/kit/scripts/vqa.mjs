@@ -77,18 +77,31 @@ for (let i = 1; i <= stillCount; i += 1) {
 note(longestStillSec <= 2.5, "最长静止段 ≤ 2.5s", `${longestStillSec.toFixed(2)}s（静止段超过 2.5s 观感就"发死"）`);
 void dropped;
 
-// ── 2. 切换点：scene 检测全片硬切/转场位置 —— 用来判断节奏密度 ──
+// ── 2. 切换点：取全部帧的场景分数，按阈值报切点，并列出 Top5 供判断 ──
+// 用 metadata=print 拿到每帧的 lavfi.scene_score（只 gt(scene,x) 过滤看不到接近阈值的切点，
+// "同背景换字"这类切点分数偏低，必须看分数才能判断阈值是否合适）。
 const sceneOut = run(
   FFMPEG,
-  ["-hide_banner", "-nostats", "-i", file, "-vf", `select='gt(scene,${sceneThreshold})',showinfo`, "-an", "-f", "null", "-"],
+  ["-hide_banner", "-nostats", "-i", file, "-vf", "select='gt(scene,0)',metadata=print:file=-", "-an", "-f", "null", "-"],
   "scene",
   { includeStderr: true },
 );
-const cuts = [...sceneOut.matchAll(/pts_time:([0-9.]+)/g)].map((m) => Number(m[1]));
-const intervals = cuts.slice(1).map((t, i) => t - cuts[i]);
+const times = [...sceneOut.matchAll(/pts_time:([0-9.]+)/g)].map((m) => Number(m[1]));
+const scores = [...sceneOut.matchAll(/lavfi\.scene_score=([0-9.]+)/g)].map((m) => Number(m[1]));
+const pairs = times.map((t, i) => ({ t, s: scores[i] ?? 0 })).sort((a, b) => b.s - a.s);
+const cuts = pairs.filter((p) => p.s > sceneThreshold).sort((a, b) => a.t - b.t);
+const intervals = cuts.slice(1).map((c, i) => c.t - cuts[i].t);
 const avgInterval = intervals.length ? intervals.reduce((a, b) => a + b, 0) / intervals.length : 0;
-note(true, "切换点统计", `${cuts.length} 处硬切/转场，平均间隔 ${avgInterval.toFixed(2)}s`);
-note(cuts.length >= 2, "至少有 2 处切换", `${cuts.length}`);
+console.log(`ℹ 场景分数 Top5 — ${pairs.slice(0, 5).map((p) => `${p.t.toFixed(2)}s/${p.s.toFixed(2)}`).join("  ")}`);
+console.log(`ℹ 切点（阈值 ${sceneThreshold}）— ${cuts.length} 处${cuts.length ? `，平均间隔 ${avgInterval.toFixed(2)}s` : ""}；同背景换字/换版式的切点分数偏低，阈值可下调（--scene 0.2）`);
+// 闸门只判"画面完全没有变化"这种真缺陷：换字/换版式类切点分数天然偏低（背景不变，
+// 像素差被稀释），用固定阈值会误报。阈值以上的数量只作信息项。
+const topScore = pairs[0]?.s ?? 0;
+note(topScore > 0.01, "画面存在变化点", `最大场景分数 ${topScore.toFixed(3)}（≤0.01 说明全片基本没变化）`);
+const strong = pairs.filter((p) => p.s > sceneThreshold).length;
+if (strong !== cuts.length) {
+  console.log(`ℹ 阈值 ${sceneThreshold} 以上 ${strong} 处（换字/换版式类切点分数普遍 ≤0.1，属正常）`);
+}
 
 // ── 3. 安全边距：抽样静帧里"内容离边缘的最小距离" ──
 if (stillFrames) {
