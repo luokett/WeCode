@@ -99,23 +99,59 @@ for (const file of walk(demosDir)) {
 
 entries.sort((a, b) => a.category.localeCompare(b.category) || a.cardId.localeCompare(b.cardId) || a.component.localeCompare(b.component));
 
+// 扫描 kit/wrapped/：这些是"可换内容"的包装版（props 化），单独标 wrapped: true 便于优先选用。
+const wrappedDir = join(outDir, "wrapped");
+const wrappedEntries = [];
+if (existsSync(wrappedDir)) {
+  for (const name of readdirSync(wrappedDir)) {
+    if (!name.endsWith(".tsx")) continue;
+    const source = readFileSync(join(wrappedDir, name), "utf-8");
+    const durMatch = /export const ([A-Z0-9_]+)_(?:DURATION|DUR)\s*(?::[^=]+)?=\s*([0-9.]+)/.exec(source);
+    const comps = [...source.matchAll(/export const ([A-Z][A-Za-z0-9_]*)\s*(?::[^=]+)?=/g)]
+      .map((m) => m[1])
+      .filter((n) => !n.endsWith("_DURATION") && !n.endsWith("_DUR"));
+    if (!durMatch || comps.length === 0) continue;
+    const component = comps[comps.length - 1];
+    // 从 props 类型里抽字段名，作为"可换内容"的清单写进索引
+    const propsType = /export type \w+Props = \{([\s\S]*?)\n\};/.exec(source)?.[1] ?? "";
+    const propNames = [...propsType.matchAll(/^\s*\/?\*?\s*([a-zA-Z][A-Za-z0-9_]*)\??:/gm)].map((m) => m[1]);
+    wrappedEntries.push({
+      id: `wrapped/${name.replace(/\.tsx$/, "")}/${component}`,
+      category: "wrapped",
+      cardId: null,
+      wrapped: true,
+      summary: `可换内容的包装版（改 props 即换文案）｜可换字段：${propNames.join(", ") || "见源码"}`,
+      energy: null,
+      tags: null,
+      durationInFrames: Number(durMatch[2]),
+      component,
+      componentFile: `kit/wrapped/${name}`,
+      cardFile: null,
+    });
+  }
+}
+const allEntries = [...wrappedEntries, ...entries];
+allEntries.sort((a, b) => a.category.localeCompare(b.category) || String(a.cardId).localeCompare(String(b.cardId)) || a.component.localeCompare(b.component));
+
 mkdirSync(join(outDir, "generated"), { recursive: true });
 writeFileSync(
   join(outDir, "registry.json"),
-  `${JSON.stringify({ generatedFrom: "demos/", count: entries.length, shots: entries }, null, 2)}\n`,
+  `${JSON.stringify({ generatedFrom: "demos/ + kit/wrapped/", count: allEntries.length, wrappedCount: wrappedEntries.length, shots: allEntries }, null, 2)}\n`,
   "utf-8",
 );
 
-// 生成 TS 注册表：装配器按 id 取组件与时长
-const importLines = entries.map(
-  (e, i) => `import { ${e.component} as Shot${i} } from "../../${e.componentFile.replace(/\.tsx$/, "")}";`,
-);
-const mapLines = entries.map((e, i) => `  ${JSON.stringify(e.id)}: { Component: Shot${i}, durationInFrames: ${e.durationInFrames} },`);
+// 生成 TS 注册表：装配器按 id 取组件与时长（demos 用 ../../，kit/wrapped 用 ../）
+const importLines = allEntries.map((e, i) => {
+  const base = e.componentFile.replace(/\.tsx$/, "");
+  const spec = base.startsWith("kit/") ? `../${base.slice("kit/".length)}` : `../../${base}`;
+  return `import { ${e.component} as Shot${i} } from ${JSON.stringify(spec)};`;
+});
+const mapLines = allEntries.map((e, i) => `  ${JSON.stringify(e.id)}: { Component: Shot${i}, durationInFrames: ${e.durationInFrames}, wrapped: ${e.wrapped === true} },`);
 const genFile = `// 本文件由 kit/scripts/gen-registry.mjs 生成，请勿手改。
 import type { FC } from "react";
 ${importLines.join("\n")}
 
-export type ShotEntry = { Component: FC<Record<string, unknown>>; durationInFrames: number };
+export type ShotEntry = { Component: FC<Record<string, unknown>>; durationInFrames: number; wrapped?: boolean };
 
 export const SHOTS: Record<string, ShotEntry> = {
 ${mapLines.join("\n")}
@@ -125,12 +161,12 @@ export const SHOT_IDS = Object.keys(SHOTS);
 `;
 writeFileSync(join(outDir, "generated", "registry.gen.tsx"), genFile, "utf-8");
 
-const byCategory = entries.reduce((acc, e) => ((acc[e.category] = (acc[e.category] ?? 0) + 1), acc), {});
-console.log(`[registry] 收录 ${entries.length} 个镜头组件（含时长导出）`);
+const byCategory = allEntries.reduce((acc, e) => ((acc[e.category] = (acc[e.category] ?? 0) + 1), acc), {});
+console.log(`[registry] 收录 ${allEntries.length} 个镜头组件（含时长导出）`);
 for (const [category, count] of Object.entries(byCategory).sort((a, b) => b[1] - a[1])) {
   console.log(`  ${category.padEnd(14)} ${count}`);
 }
-const withCard = entries.filter((e) => e.cardFile).length;
+const withCard = allEntries.filter((e) => e.cardFile).length;
 console.log(`[registry] 其中 ${withCard} 个能对上镜头卡（有 frontmatter 摘要）`);
 console.log(`[registry] 写出 kit/registry.json 与 kit/generated/registry.gen.tsx`);
 void statSync;

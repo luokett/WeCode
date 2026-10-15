@@ -1,6 +1,7 @@
 {
-  "generatedFrom": "demos/",
-  "count": 148,
+  "generatedFrom": "demos/ + kit/wrapped/",
+  "count": 149,
+  "wrappedCount": 1,
   "shots": [
     {
       "id": "camera/basic-3d-scene/Basic3DScene",
@@ -1777,6 +1778,19 @@
       "component": "WireframeDrawOn",
       "componentFile": "demos/ui-entrance/wall-reveal-moves/WireframeDrawOn.tsx",
       "cardFile": "references/shots/ui-entrance/wall-reveal-moves.md"
+    },
+    {
+      "id": "wrapped/PaperTitleBlurSlide/PaperTitleBlurSlide",
+      "category": "wrapped",
+      "cardId": null,
+      "wrapped": true,
+      "summary": "可换内容的包装版（改 props 即换文案）｜可换字段：kicker, titleLine1, titleLine2, emphasisWord, subtitle, folio, masthead, pageLabel, accent, titleSize",
+      "energy": null,
+      "tags": null,
+      "durationInFrames": 120,
+      "component": "PaperTitleBlurSlide",
+      "componentFile": "kit/wrapped/PaperTitleBlurSlide.tsx",
+      "cardFile": null
     }
   ]
 }
