@@ -1,0 +1,12 @@
+{
+  "name": "video-shotcraft",
+  "version": "0.1.0",
+  "description": "Create cinematic product videos from shot recipe cards, a validated Remotion template and code/audio assets.",
+  "description_i18n": {
+    "en": "Create cinematic product videos from shot recipe cards, a validated Remotion template and code/audio assets — every frame drawn by code.",
+    "zh-CN": "用镜头配方卡 + 已验收模板 + 代码/音频资产制作电影感产品视频——每一帧都由代码画出（Remotion）。"
+  },
+  "author": { "name": "Vincent Wei" },
+  "license": "Apache-2.0",
+  "skills": "skills"
+}

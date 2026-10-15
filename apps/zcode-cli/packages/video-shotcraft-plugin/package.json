@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@zcode/video-shotcraft-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Cinematic product videos drawn entirely in code (Remotion) from shot recipe cards.",
+  "type": "module"
+}
