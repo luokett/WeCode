@@ -264,7 +264,10 @@ describe("subagent background notifications", () => {
     expect(notificationTexts[2]).not.toContain("<task-id>agent_idle_3</task-id>");
     const firstNotificationMessage = notificationInputs[0];
     expect(firstNotificationMessage?.role).toBe("user");
-    expect(modelMessageContentToText(firstNotificationMessage?.content)).not.toContain(
+    // 背景任务通知以 `<system-reminder>` 包裹投给模型（system-reminder/source.ts 的既有机制：
+    // 让模型知道这是上下文、不是用户指令）。旧断言要求"不含该包裹"，是机制演进前的陈旧期望；
+    // 这里改为正向断言——包裹必须存在，防止将来有人悄悄去掉标记。
+    expect(modelMessageContentToText(firstNotificationMessage?.content)).toContain(
       "<system-reminder>",
     );
     expect(hookEvents).toEqual([]);
@@ -1598,7 +1601,9 @@ describe("subagent background notifications", () => {
       ...actualFs,
       writeFile: vi.fn(async (...args: Parameters<typeof actualFs.writeFile>) => {
         const [path] = args;
-        if (String(path).endsWith("/output.txt") && !outputWriteStarted) {
+        // 路径判定要忽略分隔符：运行时在 Windows 上给的是 `\output.txt`
+        const normalizedPath = String(path).replace(/\\/g, "/");
+        if (normalizedPath.endsWith("/output.txt") && !outputWriteStarted) {
           outputWriteStarted = true;
           await blockedArtifactWrite.promise;
         }

@@ -1,16 +1,22 @@
 import { createFileSystemError, type FileSystemPort } from "@zcode/contracts";
 
 /**
- * 路径分隔符归一化。
- * 背景：测试里手写 mock 键时惯用 `/`（例如 `${memoryRoot}/MEMORY.md`），而运行时的
- * `path.join` 在 Windows 上产出 `\`。真实文件系统不在意这个差异，但内存 mock 是按
- * 字面键查表的，于是同一份代码在 macOS/Linux 上测试通过、在 Windows 上"文件不存在"
- * ——这类失败会伪装成产品 bug（例如"持久记忆索引读不到""子智能体写出的文件读不到"）。
+ * 路径分隔符 + 盘符归一化。
+ * 背景：测试里手写 mock 键时惯用 POSIX 风格（`/workspace/project/README.md`、`${root}/MEMORY.md`），
+ * 而运行时在 Windows 上会：
+ *   1. `path.join` 产出 `\`；2. `path.resolve("/workspace/project", "README.md")` 为 POSIX 绝对路径
+ *      **补上当前盘符**（变成 `D:\workspace\project\README.md`）。
+ * 真实文件系统不在意这些差异，内存 mock 却按字面键查表 —— 于是同一份代码在 macOS/Linux 上
+ * 测试通过、在 Windows 上"文件不存在"。这类失败会伪装成产品 bug（实测踩到："持久记忆索引
+ * 读不到""子智能体写的记忆文件读不到""子智能体 Read 失败导致工具结果没镜像"）。
  *
- * 做法：`files` 用 Proxy 包一层，**任何**按字符串键的读写/存在性判断都先归一化。
- * 这样产品代码（走 FileSystemPort）与测试里对 `files[...]` 的直接读写用的是同一套键。
+ * 做法：`files` 包成键归一化的 Proxy，**任何**按字符串键的读写/存在性判断都先归一化；
+ * 产品代码（走 FileSystemPort）与测试里对 `files[...]` 的直接读写因此共用同一套键。
  */
-const normalizePathKey = (path: string): string => String(path).replace(/\\/g, "/");
+const normalizePathKey = (path: string): string =>
+  String(path)
+    .replace(/\\/g, "/")
+    .replace(/^[A-Za-z]:\//, "/");
 
 function createNormalizedFileMap(initial: Record<string, string>): Record<string, string> {
   const backing: Record<string, string> = {};
