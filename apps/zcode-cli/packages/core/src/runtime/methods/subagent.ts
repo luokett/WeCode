@@ -2,6 +2,7 @@
 import {
   RESPOND_TO_COORDINATOR_TOOL_NAME,
   SESSION_ENTRY_MODEL_SELECTION,
+  SessionEventType,
   parseModelSelectionValue,
 } from "@zcode/contracts";
 import type { SubagentRunOptions } from "@zcode/contracts";
@@ -36,6 +37,12 @@ import type { AgentRuntimeDeps } from "../types.js";
 import { toMcpToolName } from "../../mcp/index.js";
 import { createBorrowedSubagentMcpAccess } from "../../subagent/borrowed-mcp-port.js";
 import { createSubagentMessageSink } from "../../subagent/message-steering.js";
+import {
+  buildBudgetWrapUpMessage,
+  createSubagentToolBudgetCounter,
+  resolveSubagentToolBudget,
+} from "../../subagent/tool-budget.js";
+import { isTerminalRuntimeTask } from "../../runtime-task/registry.js";
 import {
   extractRequiredMcpServerNames,
   matchesRequiredMcpServer,
@@ -240,6 +247,16 @@ export function createDefaultSubagentPort(
           tabOwner: "parent",
         }) ?? this.browserControlPort;
       const mirroredToolNameByChildToolCallId = new Map<string, string>();
+      // 工具调用预算守卫（见 subagent/tool-budget.ts）。
+      // 背景：maxTurns 在子智能体这条路径上没有任何消费点（死配置），子智能体因此能无限
+      // 跑下去——实测一个只读探查子智能体跑了 96 / 210 次工具调用，烧掉 317 万 / 1500 万
+      // token。这里按"已完成的工具调用数"计数：到软预算先注入收尾指令（保住已有结论），
+      // 到硬预算才兜底停掉。
+      const toolBudget = resolveSubagentToolBudget({
+        agentType: request.agentType,
+        configuredMaxTurns: request.maxTurns,
+      });
+      const toolBudgetCounter = createSubagentToolBudgetCounter(toolBudget);
       let sessionReadyNotified = false;
       const notifySessionReady = async () => {
         if (sessionReadyNotified) return;
@@ -356,6 +373,59 @@ export function createDefaultSubagentPort(
           eventSink: {
             onSessionEvent: async (event) => {
               request.reportActivity?.();
+              // 工具调用预算：一次完成的工具调用算一格（并行调用各算一格，比"回合数"准）。
+              // 软预算 → 引导子智能体立即收尾；硬预算 → 停掉。只对仍在跑的 child 动，
+              // 否则 sendMessage 会把已终止的子智能体在后台重新唤起，和预算的目的相反。
+              if (
+                event.type === SessionEventType.ToolCallResult ||
+                event.type === SessionEventType.ToolCallError
+              ) {
+                // 预算守卫是附加能力，绝不能影响事件主链路（镜像/持久化）：整体兜住异常。
+                try {
+                  const decision = toolBudgetCounter.count();
+                  const liveTask = this.runtimeTaskRegistry?.get?.(request.agentId);
+                  const childAlive = liveTask !== undefined && !isTerminalRuntimeTask(liveTask);
+                  if (decision.wrapUp && childAlive) {
+                    this.logger?.info("Subagent tool budget reached; asking child to wrap up", {
+                      agentId: request.agentId,
+                      agentType: request.agentType,
+                      used: decision.used,
+                      soft: toolBudget.soft,
+                    });
+                    void this.subagentPort
+                      ?.sendMessage?.({
+                        sessionId: this.sessionId,
+                        ...(request.traceContext.turnId === undefined
+                          ? {}
+                          : { turnId: request.traceContext.turnId }),
+                        parentToolCallId: parentToolCallId ?? "tool_budget",
+                        to: request.agentId,
+                        summary: "Tool budget reached",
+                        message: buildBudgetWrapUpMessage(decision.used, toolBudget),
+                        workingDirectory: request.workingDirectory,
+                        workspaceRoot: request.workspaceRoot,
+                        trace: request.traceContext,
+                      })
+                      .catch(() => undefined);
+                  } else if (decision.stop) {
+                    this.logger?.warn("Subagent tool budget exhausted; stopping child", {
+                      agentId: request.agentId,
+                      agentType: request.agentType,
+                      used: decision.used,
+                      hard: toolBudget.hard,
+                      childAlive,
+                    });
+                    if (childAlive) {
+                      void this.subagentPort?.stopTask?.(request.agentId).catch(() => undefined);
+                    }
+                  }
+                } catch (error) {
+                  this.logger?.warn("Subagent tool budget guard failed", {
+                    agentId: request.agentId,
+                    error: String(error),
+                  });
+                }
+              }
               // child runtime 的事件已经按 childSessionId 落库，但旧链路只把
               // 少量工具事件镜像给 parent sink，导致 UI 订阅 child topic 后只能拿到打开时
               // 的 hydration，后续流式内容不会更新。raw child event 只通知父 runtime 的
