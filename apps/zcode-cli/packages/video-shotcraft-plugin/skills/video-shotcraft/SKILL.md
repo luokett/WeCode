@@ -1,14 +1,17 @@
 ---
 name: video-shotcraft
-description: Create cinematic product videos from shot recipe cards, a validated template, and code/audio assets (Remotion + real page screenshots + 2.5D camera moves + beat-synced cuts + sound design). Use when the user asks to turn a frontend project or webpage into a product video, says "use video-shotcraft to make a video/promo", names the Ink Press template or asks to reproduce its effect, or wants a single shot card's motion. 用镜头配方卡 + 已验收模板 + 代码/音频资产制作电影感产品视频（Remotion + 真实页面截图 + 2.5D 运镜 + 节奏卡点 + 声音设计）。当用户要求"用 video-shotcraft 做视频/宣传片"、把前端项目/网页做成产品视频、点名 Ink Press 模板或要求复刻模板片效果，或要用镜头卡做单个动效镜头时使用。
+description: Create cinematic product videos from shot recipe cards, a validated template, and code/audio assets (Remotion + real page screenshots + 2.5D camera moves + beat-synced cuts + sound design). Use when the user asks to turn a frontend project or webpage into a product video, says "use video-shotcraft to make a video/promo", names the Ink Press template or asks to reproduce its effect, or wants a single shot card's motion. 用镜头配方卡 + 已验收模板 + 代码/音频资产制作电影感产品视频（Remotion + 真实页面截图 + 2.5D 运镜 + 节奏卡点 + 声音设计）。当用户要求"用 video-shotcraft 做视频/宣传片"、把前端项目/网页做成产品视频、点名 Ink Press 模板或要求复刻模板片效果，或要用镜头卡做单个动效镜头时使用。**剪辑已有素材也用它**：用户给了下载片段/实拍/别人的成片/自己渲染的镜头，要求剪成一支片（重剪、转场、调色、字卡字幕、分屏、双重曝光、慢镜、节拍卡点、配乐音效、旁白）时，走 `kit/edit/` 剪辑内核，读 `references/edit-kernel.md`。
 ---
 
 > **WeCode 环境适配（本地追加，非上游内容）**
+> - **两套任务别混**：① 用代码画出每一帧（镜头卡 + Remotion，见 `references/pipeline.md`）；
+>   ② **剪辑已有素材**（下载片段/实拍/成片 → 时间线 → ffmpeg，见 `references/edit-kernel.md`
+>   与 `kit/edit/`）。用户说"剪一下/重剪/加字幕/加转场/配乐"就是第 ② 类。
 > - 渲染用 `npx remotion render`；本机已有 Edge/Chrome，加 `--browser-executable` 指向它即可，
 >   不用下载 Remotion 的 Chrome Headless Shell（约 150MB）。
 > - 本机已有 ffmpeg 9.0.1：`D:\VideoTools\ffmpeg\bin\ffmpeg.exe`（含 x264/x265/libass/nvenc），
 >   音频裁剪、卡点、混音、编码都可直接用它，不要再装一份。
-> - 旁白 TTS 可用 Python + `edge-tts`（`--write-subtitles` 能拿到分句时间轴，免 Whisper）。
+> - 旁白 TTS 可用 Python + `edge-tts`（本机已装 7.3.1；`narrate.mjs` 会调它并自动排字幕）。
 > - 未随包提供：`workbench/`（Motion Workbench UI）、`jianying-export/`（剪映草稿导出）、
 >   `publish/`（社交上传脚本）——流程里遇到这几步可跳过。
 > - **动手前先读 `references/wecode-notes.md`**：Windows 文件名大小写坑、音效按峰值钉帧、
@@ -70,7 +73,7 @@ description: Create cinematic product videos from shot recipe cards, a validated
 自主自由创作还是共同创作，只询问这两种模式，指定镜头作为后续制作约束，不自动
 等同于共同创作。
 
-## 四种用法
+## 五种用法
 
 1. **完整宣传片（模板路线）**：想要和模板片高度相似的效果 →
    读 `template/TEMPLATE.md`，按“换产品复现指南”替换素材逐镜头适配。
@@ -82,6 +85,10 @@ description: Create cinematic product videos from shot recipe cards, a validated
 4. **单镜头/单动效**：从 `references/shots/` 选卡（或让用户在
    `gallery/` 画廊里挑），读卡全文并按“参考实现”定位准确 demo 源码，
    适配到目标素材。
+5. **剪辑已有素材**：手上已经有片子（下载的片段、实拍、别人的成片、自己渲染的镜头），
+   要剪成一支新片 → 读 `references/edit-kernel.md`，用 `kit/edit/` 写 `timeline.json`
+   再 compile + render。**注意**：这类任务不要用镜头卡重新画一遍——那是第 1–3 类。
+   和第 4 类可以混：渲染出的镜头当素材，与实拍一起进同一条时间线。
 
 ## 自主自由创作与共同创作的边界
 
@@ -228,6 +235,11 @@ node workbench/scripts/open.mjs <成片工程目录>   # 链接工程 → 起 de
 | 时机 | 读 |
 |------|----|
 | 项目启动且模式未定 | 最小只读检查，然后提供三种完整宣传片模式并推荐 |
+| 用户给的是**已有素材**要剪成片 | edit-kernel.md（时间线字段 + 工具链 + 声音设计 + 交付自检） |
+| 剪辑时选素材（26 个候选怎么挑） | edit-kernel.md；先下低码率版做接触表筛，选定再取高清 |
+| 剪辑时配旁白 | edit-kernel.md §旁白 + `kit/edit/narrate.mjs`（自动字幕 + 音乐自动闪避） |
+| 剪辑时卡音乐节拍 | edit-kernel.md §声音设计 + `kit/edit/beats.mjs --snap` |
+| 剪辑时画面发死/字幕读不过来 | 先看 `compile.mjs` 的 lint 告警，再 edit-kernel.md §编译期 lint |
 | 自主自由创作 | pipeline.md（Agent 自主完成阶段 0–7，不逐阶段等待确认） |
 | 共同创作 | guided-free-creation.md（确认阶段 0–3），再从 pipeline.md 阶段 4 继续 |
 | 用户已选 BGM | music-beat-sync.md（先分析再分镜） |

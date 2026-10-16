@@ -14,28 +14,13 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { probeMedia } from "./probe.mjs";
+import { GRADE_PRESETS, XFADE_TRANSITIONS } from "./presets.mjs";
 
 export const PLAN_VERSION = 1;
 
 const DEFAULT_OUTPUT = { width: 1920, height: 1080, fps: 30, crf: 16, sampleRate: 48000, channels: 2 };
 const SUPPORTED_FIT = new Set(["cover", "contain", "stretch"]);
 const KNOWN_KINDS = new Set(["video", "audio", "subtitle", "title", "draw"]);
-/** xfade 支持的转场名（ffmpeg 内置）；写别的会当场报错，不做静默回退 */
-const XFADE_TRANSITIONS = new Set([
-  "fade", "fadeblack", "fadewhite", "distance", "wipeleft", "wiperight", "wipeup", "wipedown",
-  "slideleft", "slideright", "slideup", "slidedown", "smoothleft", "smoothright", "smoothup", "smoothdown",
-  "circleopen", "circleclose", "circlecrop", "rectcrop", "vertopen", "vertclose", "horzopen", "horzclose",
-  "dissolve", "pixelize", "radial", "hlslice", "hrslice", "vuslice", "vdslice", "squeezev", "squeezeh", "zoomin",
-]);
-/** 调色预设：乡野主题偏暖、抬阴影、略降饱和，出"黄昏胶片"味 */
-const GRADE_PRESETS = {
-  none: "",
-  warmfilm: "colorbalance=rs=.07:rm=.03:bs=-.07:bm=-.03,eq=contrast=1.06:saturation=1.1:brightness=0.012,curves=preset=medium_contrast",
-  golden: "colorbalance=rs=.1:rm=.05:bs=-.1:bm=-.04,eq=contrast=1.05:saturation=1.16:gamma=1.03",
-  bleach: "eq=contrast=1.18:saturation=0.62:brightness=0.02",
-  cool: "colorbalance=bs=.07:bm=.03:rs=-.05,eq=contrast=1.08:saturation=0.95",
-  muted: "eq=contrast=1.03:saturation=0.86:brightness=0.01,curves=preset=vintage",
-};
 
 const sec = (value, fallback = 0) => {
   const n = Number(value);
@@ -194,14 +179,25 @@ export function compileTimeline(timeline, options = {}) {
       continue;
     }
 
-    const sourceMs = track.kind === "audio" && !info.video && info.audio ? info.durationMs : info.durationMs;
-    const inMs = Math.round(sec(raw.in, 0) * 1000);
-    let outMs = raw.out === undefined ? sourceMs : Math.round(sec(raw.out, sourceMs / 1000) * 1000);
-    if (inMs >= sourceMs) {
+    // 图片素材：没有自身时长，长度必须由片段给（duration），in/out 无意义
+    const isImage = info.image === true;
+    if (isImage && track.kind !== "video") {
+      errors.push(`clip ${clipId} 是图片，只能放在视频轨上`);
+      continue;
+    }
+    const imageDurMs = isImage ? Math.round(sec(raw.duration, 0) * 1000) : 0;
+    if (isImage && imageDurMs <= 0) {
+      errors.push(`clip ${clipId} 是图片素材，必须给 duration（秒）`);
+      continue;
+    }
+    const sourceMs = isImage ? imageDurMs : info.durationMs;
+    const inMs = isImage ? 0 : Math.round(sec(raw.in, 0) * 1000);
+    let outMs = isImage ? imageDurMs : raw.out === undefined ? sourceMs : Math.round(sec(raw.out, sourceMs / 1000) * 1000);
+    if (!isImage && inMs >= sourceMs) {
       errors.push(`clip ${clipId} 的 in=${inMs / 1000}s 超出素材时长 ${(sourceMs / 1000).toFixed(3)}s`);
       continue;
     }
-    if (outMs > sourceMs) {
+    if (!isImage && outMs > sourceMs) {
       warnings.push(`clip ${clipId} 的 out 越界，已收窄到素材末尾 ${(sourceMs / 1000).toFixed(3)}s`);
       outMs = sourceMs;
     }
@@ -233,6 +229,23 @@ export function compileTimeline(timeline, options = {}) {
         }
       }
       const usedSpeed = Number.isFinite(speed) && speed > 0 ? speed : 1;
+      // 每段调色覆盖（整片调色是 timeline.grade，这里给单段例外，比如回忆段单独走冷调）
+      const clipGrade = raw.grade ?? null;
+      if (clipGrade !== null && !(clipGrade in GRADE_PRESETS)) {
+        errors.push(`clip ${clipId} 的 grade 非法：${clipGrade}（可选：${Object.keys(GRADE_PRESETS).join(" / ")}）`);
+      }
+      // 定格：在第 freezeAt 秒处把画面停住 freezeDuration 秒（强调某个瞬间）
+      const freezeAtMs = raw.freeze?.at === undefined ? null : Math.round(sec(raw.freeze.at, 0) * 1000);
+      const freezeDurMs = raw.freeze === undefined ? 0 : Math.round(sec(raw.freeze.duration, 0) * 1000);
+      if (raw.freeze && (freezeAtMs === null || freezeDurMs <= 0)) {
+        errors.push(`clip ${clipId} 的 freeze 需要 at（段内秒）与 duration（秒）`);
+      }
+      if (freezeAtMs !== null && freezeAtMs >= durMs) {
+        errors.push(`clip ${clipId} 的 freeze.at=${freezeAtMs}ms 超出该段时长 ${durMs}ms`);
+      }
+      if (raw.reverse === true && durMs > 12000) {
+        warnings.push(`clip ${clipId} 倒放且超过 12s，内存占用高（reverse 要缓存整段帧）`);
+      }
       const entry = {
         clipId,
         src: srcRaw,
@@ -241,9 +254,16 @@ export function compileTimeline(timeline, options = {}) {
         inMs,
         outMs,
         atMs,
-        // 变速后画面上占的时长 = 源时长 / speed
-        durMs: explicitDurationMs ?? Math.round((outMs - inMs) / usedSpeed),
+        // 变速后画面上占的时长 = 源时长 / speed（定格额外占 freezeDur）
+        durMs: (explicitDurationMs ?? Math.round((outMs - inMs) / usedSpeed)) + (freezeAtMs !== null ? freezeDurMs : 0),
         speed: usedSpeed,
+        image: isImage,
+        kenburns: isImage ? (raw.kenburns ?? null) : null,
+        crop: raw.crop ?? null,
+        reverse: raw.reverse === true,
+        freezeAtMs,
+        freezeDurMs,
+        grade: clipGrade,
         zoom: raw.zoom ? normalizeZoom(raw.zoom, info.video) : null,
         transition,
         explicitAtMs: raw.at === undefined ? null : Math.round(sec(raw.at, 0) * 1000),
@@ -283,6 +303,7 @@ export function compileTimeline(timeline, options = {}) {
           durMs,
           speed: usedSpeed,
           gain: raw.gain ?? 1,
+          duck: raw.duck === true,
           fadeInMs: Math.round(sec(raw.fadeIn, 0) * 1000),
           fadeOutMs: Math.round(sec(raw.fadeOut, 0) * 1000),
           loop: false,
@@ -306,6 +327,7 @@ export function compileTimeline(timeline, options = {}) {
       atMs,
       durMs,
       gain: raw.gain ?? 1,
+      duck: raw.duck === true,
       fadeInMs: Math.round(sec(raw.fadeIn, 0) * 1000),
       fadeOutMs: Math.round(sec(raw.fadeOut, 0) * 1000),
       loop: raw.loop === true,
@@ -366,6 +388,10 @@ export function compileTimeline(timeline, options = {}) {
 
   if (durationMs === 0) errors.push("时间线算出来时长为 0：至少要有 1 个主轨视频片段或设 timeline.duration");
   const effectiveDurationMs = durationMs === 0 && audioEndMs > 0 ? audioEndMs : durationMs;
+
+  // 排版 lint：文字撞车 / 字幕读不完 / 叠加压字 / 图形越界
+  lintLayout({ titles, subtitles, draws, overlays }, output, warnings);
+
   for (const track of tracks.values()) {
     const used = (timeline.clips ?? []).some((c) => c?.track === track.id);
     if (!used) warnings.push(`track ${track.id} 没有任何 clip`);
@@ -386,6 +412,10 @@ export function compileTimeline(timeline, options = {}) {
     // 调色 + 画面包装（暗角/颗粒/泛光）：整片统一，不逐段做，避免段间跳色
     grade: gradeName,
     gradeFilter: GRADE_PRESETS[gradeName] ?? "",
+    // 交付响度：true 走 -14 LUFS 默认，也可给 { target, truePeak }
+    loudness: timeline.loudness === true ? { target: -14, truePeak: -1.5 } : (timeline.loudness ?? null),
+    // 人声闪避参数（默认值在 render.mjs，实测压 8.1dB）
+    ducking: timeline.ducking ?? null,
     finish: {
       vignette: timeline.finish?.vignette ?? 0,
       grain: timeline.finish?.grain ?? 0,
@@ -400,6 +430,82 @@ export function compileTimeline(timeline, options = {}) {
     warnings,
   };
   return { plan, errors, warnings };
+}
+
+/**
+ * 编译期 lint：把"只有看到画面才会发现"的三类排版事故脚本化。
+ * 这些都是实测踩过的坑（乡野片里章节卡和字幕同屏撞在一起、叠影把字洗掉），
+ * 编译期能算出来的就别留给眼睛。
+ */
+function lintLayout({ titles, subtitles, draws, overlays }, output, warnings) {
+  const { width, height } = output;
+  const lineH = (size) => Math.round(size * 1.3);
+  const subSize = Math.round(height * 0.05);
+  const subMarginV = Math.round(height * 0.06);
+
+  // 统一成"文字块"：时间窗 + 垂直区间
+  const blocks = [
+    ...titles.map((t) => {
+      const lines = String(t.text).split("\n").length;
+      const lh = lineH(t.size);
+      const top = t.y === null || t.y === undefined ? Math.round((height - lines * lh) / 2) : Math.round(t.y);
+      return { id: t.clipId, atMs: t.atMs, endMs: t.atMs + t.durationMs, top, bottom: top + lines * lh, kind: "字卡" };
+    }),
+    ...subtitles.map((s) => {
+      const lines = String(s.text).split("\n").length;
+      const lh = lineH(s.size ?? subSize);
+      const top = height - subMarginV - lines * lh;
+      return { id: s.clipId, atMs: s.atMs, endMs: s.atMs + s.durationMs, top, bottom: height - subMarginV, kind: "字幕" };
+    }),
+  ];
+
+  // ① 文字层互相撞：时间重叠 + 垂直区间相交
+  for (let i = 0; i < blocks.length; i += 1) {
+    for (let j = i + 1; j < blocks.length; j += 1) {
+      const a = blocks[i];
+      const b = blocks[j];
+      const timeOverlap = a.atMs < b.endMs && b.atMs < a.endMs;
+      const bandOverlap = a.top < b.bottom && b.top < a.bottom;
+      if (timeOverlap && bandOverlap) {
+        warnings.push(
+          `文字撞车：${a.kind} ${a.id}（${a.atMs}-${a.endMs}ms, y ${a.top}-${a.bottom}）与 ${b.kind} ${b.id}（${b.atMs}-${b.endMs}ms, y ${b.top}-${b.bottom}）同屏同区，会互相压字`,
+        );
+      }
+    }
+  }
+
+  // ② 字幕阅读速度：中文舒适区约 4–6 字/秒，超过 8 字/秒基本读不完
+  for (const s of subtitles) {
+    const chars = String(s.text).replace(/\s/g, "").length;
+    const cps = chars / Math.max(0.1, s.durationMs / 1000);
+    if (cps > 8) warnings.push(`字幕 ${s.clipId} 太快：${chars} 字 / ${(s.durationMs / 1000).toFixed(2)}s = ${cps.toFixed(1)} 字每秒（建议 ≤8，或加时长/拆行）`);
+    if (s.durationMs < 800) warnings.push(`字幕 ${s.clipId} 只有 ${s.durationMs}ms，太短来不及读`);
+  }
+
+  // ③ 叠加层（分屏格/画中画）压住文字：不透明叠加才有问题，整幅半透明叠影是故意的
+  for (const ov of overlays) {
+    const alpha = Number(ov.opacity ?? 1);
+    if (alpha < 0.7) continue;
+    const w = ov.width ?? Math.round(width / 4);
+    const h = ov.height ?? Math.round((w * (ov.source?.height ?? 9)) / (ov.source?.width ?? 16));
+    const x = ov.x ?? width - w - 48;
+    const y = ov.y ?? height - h - 48;
+    for (const b of blocks) {
+      const timeOverlap = ov.atMs < b.endMs && b.atMs < ov.atMs + ov.durMs;
+      const rectOverlap = x < width && y < b.bottom && b.top < y + h && x + w > 0;
+      if (timeOverlap && rectOverlap) {
+        warnings.push(`叠加层 ${ov.clipId}（x${x} y${y} ${w}×${h}）在 ${ov.atMs}-${ov.atMs + ov.durMs}ms 压住${b.kind} ${b.id} 的文字带（y ${b.top}-${b.bottom}）`);
+      }
+    }
+  }
+
+  // ④ 图形层越界（细线/色块画到画面外就白写了）
+  for (const d of draws) {
+    const x = d.x ?? 0;
+    const w = d.w ?? Math.round(width * 0.28);
+    if (x < 0 || x + w > width) warnings.push(`图形 ${d.clipId} 横向越界：x=${x} w=${w}（画布宽 ${width}）`);
+    if ((d.y ?? 0) < 0 || (d.y ?? 0) > height) warnings.push(`图形 ${d.clipId} 的 y=${d.y} 在画布外（高 ${height}）`);
+  }
 }
 
 const isCli = process.argv[1] && resolve(process.argv[1]).endsWith("compile.mjs");

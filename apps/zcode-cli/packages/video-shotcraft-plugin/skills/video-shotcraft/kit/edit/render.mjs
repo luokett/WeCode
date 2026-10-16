@@ -15,6 +15,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { ffmpegPath, run } from "./tools.mjs";
+import { GRADE_PRESETS as GRADE_FILTERS } from "./presets.mjs";
 
 const FFMPEG = ffmpegPath();
 const q = (p) => String(p).replace(/\\/g, "/").replace(/'/g, "'\\''");
@@ -113,14 +114,67 @@ export function renderTimeline(plan, options = {}) {
   };
 
   // ── ① 归一化主轨片段 ──────────────────────────────────────────────
+  // 每段在这里统一规格（分辨率/帧率/SAR/像素格式），并施加"段级"处理：
+  // 裁切 → Ken Burns（图片推拉）→ 定格 → 倒放 → 变速 → 调色覆盖 → 填满画布
   const segFiles = plan.videoSegments.map((seg, i) => {
     const file = resolve(workDir, `seg-${String(i).padStart(2, "0")}.mp4`);
+    const durSec = (seg.durMs - (seg.freezeDurMs || 0)) / 1000;
+    const pre = [];
+    if (seg.crop) {
+      const cw = Math.round(Number(seg.crop.w) / 2) * 2;
+      const ch = Math.round(Number(seg.crop.h) / 2) * 2;
+      pre.push(`crop=${cw}:${ch}:${Math.round(Number(seg.crop.x ?? 0))}:${Math.round(Number(seg.crop.y ?? 0))}`);
+    }
+    const post = [];
+    if (seg.reverse) post.push("reverse");
+    if (seg.speed && seg.speed !== 1) post.push(`setpts=PTS/${seg.speed}`);
+    if (seg.grade) post.push(GRADE_FILTERS[seg.grade] ?? "");
+    post.push(`fps=${fps}`, "format=yuv420p");
+    const tail = post.filter(Boolean).join(",");
+
+    if (seg.freezeAtMs !== null && seg.freezeAtMs !== undefined) {
+      // 定格：把该段切成 [前][停住的一小段克隆][后] 再拼起来
+      const f = seconds(seg.freezeAtMs);
+      const span = seconds(Math.min(seg.freezeAtMs + 60, seg.outMs - seg.inMs));
+      const graph =
+        `[0:v]trim=start=0:end=${f},setpts=PTS-STARTPTS[fa];` +
+        `[0:v]trim=start=${f}:end=${span},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${seconds(seg.freezeDurMs)}[fb];` +
+        `[0:v]trim=start=${span},setpts=PTS-STARTPTS[fc];` +
+        `[fa][fb][fc]concat=n=3:v=1:a=0[fc0];[fc0]${[...pre, fitFilter(seg.fit, width, height), tail].join(",")}[vout]`;
+      runOrPrint(
+        ["-y", "-loglevel", "error", "-ss", seconds(seg.inMs), "-to", seconds(seg.outMs), "-i", seg.absPath, "-an",
+          "-filter_complex", graph, "-map", "[vout]", "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), file],
+        `归一化片段 ${seg.clipId}（含定格）`,
+      );
+      return file;
+    }
+
+    if (seg.image) {
+      // 图片：-loop 1 造出时长；Ken Burns 用 zoompan（d=1 逐帧推进 on，z/x/y 都是表达式）
+      const kb = seg.kenburns ?? {};
+      const zFrom = Number(kb.zoomFrom ?? 1.0);
+      const zTo = Number(kb.zoomTo ?? Math.max(1.06, zFrom));
+      const total = Math.max(1, Math.round(durSec * fps));
+      const px = (from, to) => `(${Number(from ?? 0.5)}+(${Number(to ?? from ?? 0.5)}-${Number(from ?? 0.5)})*on/${total})`;
+      const kbFilter =
+        `zoompan=z='${zFrom}+(${zTo}-${zFrom})*on/${total}':` +
+        `x='(iw-iw/zoom)*${px(kb.fromX, kb.toX)}':y='(ih-ih/zoom)*${px(kb.fromY, kb.toY)}':` +
+        `d=1:s=${width}x${height}:fps=${fps}`;
+      const chain = [pre, kbFilter, tail].flat().filter(Boolean).join(",");
+      runOrPrint(
+        ["-y", "-loglevel", "error", "-loop", "1", "-t", durSec.toFixed(3), "-i", seg.absPath, "-an",
+          "-vf", chain, "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), file],
+        `归一化片段 ${seg.clipId}（图片${kb.zoomTo || kb.toX !== undefined ? " + Ken Burns" : ""}）`,
+      );
+      return file;
+    }
+
     runOrPrint(
       [
         "-y", "-loglevel", "error",
         "-ss", seconds(seg.inMs), "-to", seconds(seg.outMs), "-i", seg.absPath,
         "-an",
-        "-vf", `${fitFilter(seg.fit, width, height)},${seg.speed && seg.speed !== 1 ? `setpts=PTS/${seg.speed},` : ""}fps=${fps},format=yuv420p`,
+        "-vf", [...pre, fitFilter(seg.fit, width, height), tail].filter(Boolean).join(","),
         "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf),
         file,
       ],
@@ -238,21 +292,29 @@ export function renderTimeline(plan, options = {}) {
     vLabel = `d${i}`;
   }
 
-  // 叠加层（画中画 / 分屏网格 / 双重曝光）：给 height 就按精确框 cover 裁切；
-  // opacity < 1 做半透明叠影（双重曝光就是两段各半透明地压在一起）
+  // 叠加层（画中画 / 分屏网格 / 双重曝光 / 水印 logo）：给 height 就按精确框 cover 裁切；
+  // opacity < 1 做半透明叠影（双重曝光就是两段各半透明地压在一起）；
+  // 图片叠加（PNG logo/水印）用 -loop 1 造时长，并保留 alpha 通道
   for (const [i, ov] of plan.overlays.entries()) {
-    inputs.push("-i", ov.absPath);
     const boxW = ov.width ?? Math.round(width / 4);
     const boxH = ov.height ?? null;
+    const ovDurSec = Math.max(0.1, ov.durMs / 1000);
+    if (ov.image) {
+      inputs.push("-loop", "1", "-t", ovDurSec.toFixed(3), "-i", ov.absPath);
+    } else {
+      inputs.push("-i", ov.absPath);
+    }
     const x = ov.x ?? width - boxW - 48;
     const y = ov.y ?? (boxH ? height - boxH - 48 : height - Math.round((boxW * (ov.source?.height ?? 9)) / (ov.source?.width ?? 16)) - 48);
     const scale = boxH
       ? `scale=${boxW}:${boxH}:force_original_aspect_ratio=increase,crop=${boxW}:${boxH}`
       : `scale=${boxW}:-2`;
     const alpha = Math.min(1, Math.max(0.02, Number(ov.opacity ?? 1)));
+    const timeShift = ov.image
+      ? `setpts=PTS-STARTPTS+${seconds(ov.atMs)}/TB`
+      : `trim=start=${seconds(ov.inMs)}:end=${seconds(ov.outMs)},setpts=PTS-STARTPTS+${seconds(ov.atMs)}/TB`;
     filters.push(
-      `[${inputIndex}:v]trim=start=${seconds(ov.inMs)}:end=${seconds(ov.outMs)},setpts=PTS-STARTPTS+${seconds(ov.atMs)}/TB,` +
-        `${scale},setsar=1,format=yuva420p,colorchannelmixer=aa=${alpha.toFixed(3)}[ov${i}]`,
+      `[${inputIndex}:v]${timeShift},${scale},setsar=1,format=yuva420p,colorchannelmixer=aa=${alpha.toFixed(3)}[ov${i}]`,
     );
     filters.push(
       `[${vLabel}][ov${i}]overlay=${x}:${y}:enable='between(t,${seconds(ov.atMs)},${seconds(ov.atMs + ov.durMs)})'[v${i}]`,
@@ -269,7 +331,7 @@ export function renderTimeline(plan, options = {}) {
       anchor: "center",
       mono: t.mono === true,
       box: t.box === true,
-      border: 0,
+      border: t.border ?? 0,
       marginV: 0,
       staggerMs: Math.round((t.stagger ?? 0) * 1000),
     })),
@@ -323,6 +385,7 @@ export function renderTimeline(plan, options = {}) {
   }
 
   const audioLabels = [];
+  const duckLabels = []; // 标了 duck 的音轨（通常只有音乐）：被人声总线侧链压下去
   for (const [i, clip] of plan.audio.entries()) {
     const needsLoop = clip.loop === true;
     if (needsLoop) inputs.push("-stream_loop", "-1");
@@ -348,14 +411,48 @@ export function renderTimeline(plan, options = {}) {
     chain.push(`aresample=${sampleRate}`, `aformat=channel_layouts=${channels === 2 ? "stereo" : "mono"}`);
     const label = `a${i}`;
     filters.push(`[${inputIndex}:a]${chain.join(",")}[${label}]`);
-    audioLabels.push(label);
+    if (clip.duck === true) duckLabels.push(label);
+    else audioLabels.push(label);
     inputIndex += 1;
   }
 
-  if (audioLabels.length > 1) {
-    filters.push(`${audioLabels.map((l) => `[${l}]`).join("")}amix=inputs=${audioLabels.length}:normalize=0:duration=longest[mixed]`);
+  const mixOf = (labels, out) => {
+    if (labels.length === 0) return null;
+    if (labels.length === 1) return labels[0];
+    filters.push(`${labels.map((l) => `[${l}]`).join("")}amix=inputs=${labels.length}:normalize=0:duration=longest[${out}]`);
+    return out;
+  };
+  const mainBus = mixOf(audioLabels, "mixmain");
+  const duckBus = mixOf(duckLabels, "mixduck");
+  let audioOut;
+  if (mainBus && duckBus) {
+    // 人声闪避：音乐（duck 轨）用其它音轨的总线做侧链，说话时自动让位，说完再回来。
+    // 主总线要同时喂给"侧链"和"最终混合"，滤镜图里一个输出标签只能被消费一次，必须先 asplit。
+    // 默认参数是实测扫出来的：这组压 8.1dB（广播级闪避常见 6–12dB）；
+    // 最初的 threshold=0.03/ratio=8 只压 2.2dB，等于没闪避。
+    const d = plan.ducking ?? {};
+    const params = [
+      `threshold=${Number(d.threshold ?? 0.015)}`,
+      `ratio=${Number(d.ratio ?? 12)}`,
+      `attack=${Number(d.attack ?? 10)}`,
+      `release=${Number(d.release ?? 300)}`,
+      `level_sc=${Number(d.levelSc ?? 3)}`,
+    ].join(":");
+    filters.push(`[${mainBus}]asplit=2[mainsplitA][mainsplitB]`);
+    filters.push(`[${duckBus}][mainsplitA]sidechaincompress=${params}[duckcomp]`);
+    filters.push(`[duckcomp][mainsplitB]amix=inputs=2:normalize=0:duration=longest[mixed]`);
+    audioOut = "mixed";
+  } else {
+    audioOut = mainBus ?? duckBus;
   }
-  const audioOut = audioLabels.length > 1 ? "mixed" : audioLabels[0];
+
+  // 交付响度归一：EBU R128（网络视频常用 -14 LUFS / 真峰 -1.5dB），单遍 loudnorm
+  if (audioOut && plan.loudness) {
+    const I = Number(plan.loudness.target ?? -14);
+    const TP = Number(plan.loudness.truePeak ?? -1.5);
+    filters.push(`[${audioOut}]loudnorm=I=${I}:TP=${TP}:LRA=11[ln]`);
+    audioOut = "ln";
+  }
 
   const argv = [
     "-y", "-loglevel", "error",
@@ -379,6 +476,44 @@ export function renderTimeline(plan, options = {}) {
   return { outPath, workDir, commands };
 }
 
+const even = (n) => Math.max(2, Math.round(Number(n) / 2) * 2);
+
+/**
+ * 预览模式：把计划里所有"以像素为单位"的排版参数按同一比例缩小。
+ * 只缩输出坐标（字号、字卡 y、图形、叠加框、放大镜的 outW/atX/atY）；
+ * 放大镜的 crop w/h/x/y 是**源片坐标**，不能跟着缩，否则取错画面。
+ */
+function scalePlanForPreview(plan, f) {
+  const s = (v) => (typeof v === "number" ? Math.max(1, Math.round(v * f)) : v);
+  for (const t of plan.titles ?? []) {
+    t.size = s(t.size);
+    if (typeof t.x === "number") t.x = s(t.x);
+    if (typeof t.y === "number") t.y = s(t.y);
+    if (t.border) t.border = s(t.border);
+  }
+  for (const sub of plan.subtitles ?? []) if (sub.size) sub.size = s(sub.size);
+  for (const d of plan.draws ?? []) {
+    d.x = s(d.x);
+    d.y = s(d.y);
+    d.w = s(d.w);
+    d.h = s(d.h);
+    d.thickness = s(d.thickness);
+  }
+  for (const o of plan.overlays ?? []) {
+    o.x = s(o.x);
+    o.y = s(o.y);
+    o.width = s(o.width);
+    o.height = s(o.height);
+  }
+  for (const seg of plan.videoSegments) {
+    if (!seg.zoom) continue;
+    seg.zoom.outW = s(seg.zoom.outW);
+    if (typeof seg.zoom.atX === "number") seg.zoom.atX = s(seg.zoom.atX);
+    if (typeof seg.zoom.atY === "number") seg.zoom.atY = s(seg.zoom.atY);
+  }
+  return plan;
+}
+
 const isCli = process.argv[1] && resolve(process.argv[1]).endsWith("render.mjs");
 if (isCli) {
   const args = process.argv.slice(2);
@@ -393,6 +528,12 @@ if (isCli) {
   };
   const { readFileSync } = await import("node:fs");
   const plan = JSON.parse(readFileSync(resolve(file), "utf-8"));
+  if (args.includes("--preview")) {
+    scalePlanForPreview(plan, 0.5);
+    plan.output = { ...plan.output, width: even(plan.output.width * 0.5), height: even(plan.output.height * 0.5), crf: 30 };
+    plan.finish = { ...(plan.finish ?? {}), grain: 0 };
+    console.log(`[render:preview] 半分辨率预览 ${plan.output.width}x${plan.output.height} crf ${plan.output.crf}（关颗粒）`);
+  }
   const result = renderTimeline(plan, {
     outPath: flag("out", "out/film.mp4"),
     workDir: flag("work", "out/edit-work"),

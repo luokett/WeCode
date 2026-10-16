@@ -34,10 +34,28 @@ export function probeMedia(file) {
   const audio = streams.find((s) => s.codec_type === "audio");
   const [num, den] = String(video?.r_frame_rate ?? "0/1").split("/").map(Number);
   const durationSec = Number(json.format?.duration ?? video?.duration ?? audio?.duration ?? 0);
+  // 图片：单帧、无时长。剪辑里当"静帧素材"用（时长由片段自己给），Ken Burns 推拉也挂在这上面
+  const IMAGE_EXT = /\.(png|jpe?g|webp|bmp|tiff?|avif)$/i;
+  const isImage = Boolean(video) && (IMAGE_EXT.test(abs) || String(json.format?.format_name ?? "").startsWith("image") || (durationSec === 0 && !audio));
+  if (isImage) {
+    return {
+      src: file,
+      absPath: abs,
+      ok: Boolean(video?.width && video?.height),
+      image: true,
+      durationSec: 0,
+      durationMs: 0,
+      sizeBytes: Number(json.format?.size ?? 0),
+      container: json.format?.format_name ?? null,
+      video: { codec: video.codec_name, width: video.width, height: video.height, fps: null, pixFmt: video.pix_fmt, sar: video.sample_aspect_ratio ?? null, rotation: 0 },
+      audio: null,
+    };
+  }
   return {
     src: file,
     absPath: abs,
     ok: durationSec > 0,
+    image: false,
     durationSec: Number(durationSec.toFixed(3)),
     durationMs: Math.round(durationSec * 1000),
     sizeBytes: Number(json.format?.size ?? 0),
