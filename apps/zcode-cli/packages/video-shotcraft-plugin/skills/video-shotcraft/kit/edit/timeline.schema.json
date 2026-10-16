@@ -1,0 +1,55 @@
+{
+  "$comment": "时间线格式（给人和 agent 看的说明；compile.mjs 是唯一实现）。素材可以是任意来源：我们生成的镜头、录制、下载、别人的成片。",
+  "version": 1,
+  "output": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "crf": 16,
+    "sampleRate": 48000,
+    "channels": 2
+  },
+  "tracks": [
+    { "id": "v1", "kind": "video", "$comment": "主轨：按 at 时间点顺序拼接，同轨内不允许重叠" },
+    { "id": "v2", "kind": "video", "$comment": "叠加轨：盖在主轨上（画中画/角标），用 at + duration 控制出现区间" },
+    { "id": "a1", "kind": "audio", "$comment": "音频轨：可与主轨视频自带音轨混音" },
+    { "id": "s1", "kind": "subtitle", "$comment": "字幕轨：烧录进成片" }
+  ],
+  "clips": [
+    {
+      "$comment": "视频素材：src 相对 timeline.json 所在目录；in/out 单位秒（省略 out = 到素材末尾）",
+      "id": "intro",
+      "track": "v1",
+      "src": "media/promo.mp4",
+      "in": 12.0,
+      "out": 18.0,
+      "fit": "cover",
+      "mute": true,
+      "$comment_fit": "cover=裁满画面 / contain=留黑边 / stretch=拉伸"
+    },
+    { "id": "body", "track": "v1", "src": "shots/our-film.mp4", "at": 6.0 },
+    {
+      "$comment": "叠加轨素材：at 是出现时刻，duration 是时长；x/y/width 用像素，可省略用默认（右下角 1/4）",
+      "id": "pip",
+      "track": "v2",
+      "src": "media/reaction.mp4",
+      "at": 8.0,
+      "duration": 4.0,
+      "x": 1300,
+      "y": 700,
+      "width": 560
+    },
+    {
+      "$comment": "音频素材：gain 增益、fadeIn/fadeOut 秒、loop 循环到片尾",
+      "id": "bgm",
+      "track": "a1",
+      "src": "media/bgm.mp3",
+      "gain": 0.34,
+      "fadeIn": 1.0,
+      "fadeOut": 1.7,
+      "loop": true
+    },
+    { "id": "sfx1", "track": "a1", "src": "media/sfx/impact-cine-big.mp3", "at": 6.0, "gain": 0.6 },
+    { "id": "sub1", "track": "s1", "text": "这里是被烧进画面的字幕", "at": 0.5, "duration": 3.0 }
+  ]
+}
