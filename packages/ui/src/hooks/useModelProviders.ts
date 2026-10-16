@@ -5,7 +5,7 @@ import type { ProviderSettingsView } from "@zcode/services";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
 import { useProviderSettingsServiceView } from "@/hooks/useProviderSettingsView.js";
-import { ensureWeCodeGatewayModels, getWeCodeGatewayModelIds } from "@/lib/wecodeZGateProvision.js";
+import { getWeCodeGatewayModelIds, syncWeCodeGatewayModels } from "@/lib/wecodeZGateProvision.js";
 import {
   projectProviderSettingsViewToFormProviders,
   resolveProviderSettingsFormProviders,
@@ -99,35 +99,19 @@ export function useModelProviders(target: {
     if (wecodeModelSyncedRef.current) return;
     if (!providerSettingsReady) return;
     wecodeModelSyncedRef.current = true;
-    const currentView = providerSettingsRead.state.status === "ready" ? providerSettingsRead.state.view : null;
     void (async () => {
       try {
-        const ids = await ensureWeCodeGatewayModels(zgateService);
-        if (!ids) return;
+        // 与会话里的模型选择器共用同一次同步（单飞 + 最小间隔）：补齐"网关有、本地缺"的模型。
+        // 只增不删、幂等；被单飞/最小间隔拦下时（synced=false）不重复提交 View。
+        const res = await syncWeCodeGatewayModels({ zgateService, providerSettingsService });
+        if (!res.synced) return;
         setWecodeGatewayVersion((v) => v + 1);
-        const gatewayIds = [...ids];
-        // 仅补齐：网关有、本地供应商模型列表里没有的（模板目录模型靠过滤隐藏）
-        const wecodeProvider = currentView?.providers.find(
-          (provider) => provider.providerName?.trim().toLowerCase() === "wecode",
-        );
-        if (!wecodeProvider) return;
-        const currentIds = new Set(wecodeProvider.models.map((model) => model.modelId));
-        for (const modelId of gatewayIds) {
-          if (currentIds.has(modelId)) continue;
-          const next = await providerSettingsService.addPersonalModel(
-            wecodeProvider.providerId,
-            modelId,
-            {},
-            true,
-          );
-          commitProviderSettingsView(next);
-          logger.info("[WeCode] 已从网关补齐模型", { modelId });
-        }
+        if (res.lastView) commitProviderSettingsView(res.lastView);
       } catch (error) {
         logger.warn("[WeCode] 同步网关模型清单失败", { error: String(error) });
       }
     })();
-  }, [providerSettingsReady, providerSettingsService, zgateService, commitProviderSettingsView, providerSettingsRead.state]);
+  }, [providerSettingsReady, providerSettingsService, zgateService, commitProviderSettingsView]);
 
   const saveProvider = useCallback(
     async (provider: ProviderSettingsFormProvider) => {

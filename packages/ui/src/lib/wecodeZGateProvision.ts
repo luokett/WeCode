@@ -132,6 +132,11 @@ export function getWeCodeGatewayModelIds(): ReadonlySet<string> | null {
   return wecodeGatewayModelIdsCache;
 }
 
+/** 让缓存立即过期（下次 ensure 必重拉）。用于"打开下拉/窗口聚焦"这类要求新鲜的场景。 */
+export function invalidateWeCodeGatewayModels(): void {
+  wecodeGatewayFetchedAt = 0;
+}
+
 /**
  * 拉取（带 1 分钟 TTL）网关模型清单并更新缓存。
  * 失败时保留旧缓存，返回值可能为 null（调用方跳过过滤）。
@@ -147,6 +152,85 @@ export async function ensureWeCodeGatewayModels(
   wecodeGatewayModelIdsCache = new Set(resolveGateModelIds(res.data as ZGateModelDescriptor[]));
   wecodeGatewayFetchedAt = Date.now();
   return wecodeGatewayModelIdsCache;
+}
+
+// ── 网关模型同步（补齐缺失项）─────────────────────────────────────────────
+// 光有上面的"过滤"不够：网站上线新模型时，本地 provider 的模型成员表里根本没有它，
+// 过滤只能藏模型、不能加模型 → 表现为"网站换了模型，选择器不变，要重启才看到"。
+// 这里把"补齐"做成共享的一次同步：单飞 + 最小间隔，挂载/打开下拉/窗口聚焦共用。
+let wecodeSyncInFlight: Promise<WeCodeGatewaySyncResult> | null = null;
+let wecodeSyncLastAt = 0;
+const WECODE_SYNC_MIN_INTERVAL_MS = 5_000;
+
+export interface WeCodeGatewaySyncResult {
+  /** 本次新补进来的模型（已存在的不会重复上报） */
+  added: readonly string[];
+  /** 网关当前公布的模型数（失败时为上一次缓存大小或 0） */
+  gatewayCount: number;
+  /** 是否真的跑了一次同步（被单飞/最小间隔拦下时为 false，调用方据此跳过重算） */
+  synced: boolean;
+  /** 最后一次写入后的 provider 视图，调用方若要维护自己的读取态可直接提交 */
+  lastView?: Awaited<ReturnType<IProviderSettingsService["addPersonalModel"]>>;
+}
+
+/**
+ * 把网关清单里"本地缺的模型"补进 WeCode provider。
+ *
+ * 只增不删：网站删掉/改名后，旧条目会被上面的过滤器隐藏，不会残留在菜单里；
+ * 反过来若在这里删，网关偶发返回不完整清单就会误删用户模型，风险大于收益。
+ * 写入走官方 `addPersonalModel`（会保留用户已保存的模型顺序；重复添加会抛错，已捕获）。
+ */
+export async function syncWeCodeGatewayModels(params: {
+  zgateService: { listModels(): Promise<{ ok: boolean; data?: unknown; error?: string }> };
+  providerSettingsService: Pick<IProviderSettingsService, "addPersonalModel" | "getView">;
+  /** 忽略 TTL 强制重拉（打开模型下拉时用，保证"主人看到的永远是网站上现在的"） */
+  force?: boolean;
+}): Promise<WeCodeGatewaySyncResult> {
+  if (wecodeSyncInFlight) return wecodeSyncInFlight;
+  if (!params.force && Date.now() - wecodeSyncLastAt < WECODE_SYNC_MIN_INTERVAL_MS) {
+    return { added: [], gatewayCount: wecodeGatewayModelIdsCache?.size ?? 0, synced: false };
+  }
+  const run = (async (): Promise<WeCodeGatewaySyncResult> => {
+    if (params.force) invalidateWeCodeGatewayModels();
+    const ids = await ensureWeCodeGatewayModels(params.zgateService);
+    if (!ids || ids.size === 0) {
+      return { added: [], gatewayCount: ids?.size ?? 0, synced: true };
+    }
+    const view = await params.providerSettingsService.getView();
+    const provider = view.providers.find(
+      (item) => item.providerName?.trim().toLowerCase() === PROVIDER_NAME.toLowerCase(),
+    );
+    if (!provider) return { added: [], gatewayCount: ids.size, synced: true };
+    const current = new Set(provider.models.map((model) => model.modelId));
+    const missing = [...ids].filter((modelId) => !current.has(modelId));
+    const added: string[] = [];
+    let lastView: WeCodeGatewaySyncResult["lastView"];
+    for (const modelId of missing) {
+      try {
+        lastView = await params.providerSettingsService.addPersonalModel(
+          provider.providerId,
+          modelId,
+          {},
+          true,
+        );
+        added.push(modelId);
+      } catch (error) {
+        logger.warn("[WeCode] 同步网关模型失败", { modelId, error: String(error) });
+      }
+    }
+    if (added.length > 0) logger.info("[WeCode] 已从网关同步新模型", { added });
+    return { added, gatewayCount: ids.size, synced: true, lastView };
+  })()
+    .catch((error) => {
+      logger.warn("[WeCode] 网关模型同步异常", { error: String(error) });
+      return { added: [], gatewayCount: 0, synced: true } satisfies WeCodeGatewaySyncResult;
+    })
+    .finally(() => {
+      wecodeSyncInFlight = null;
+      wecodeSyncLastAt = Date.now();
+    });
+  wecodeSyncInFlight = run;
+  return run;
 }
 
 /** 按网关清单过滤 ModelSelectionView 中 WeCode 供应商的模型（未同步到清单时原样返回）。 */

@@ -77,8 +77,8 @@ import {
 import { useToolbarConfigOptions } from "@/hooks/useZCodeConfig.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
-  ensureWeCodeGatewayModels,
   filterModelSelectionViewForWeCode,
+  syncWeCodeGatewayModels,
 } from "@/lib/wecodeZGateProvision.js";
 import { useServices } from "@/hooks/useServices.js";
 import {
@@ -456,21 +456,33 @@ function V4ComposerModelControlsImpl({
 }: V4ComposerToolbarProps) {
   const { intl, locale } = useZCodeIntl();
   const { openCodingPlanUpgrade } = useCodingPlanUpgradeDialog();
-  const { zgateService } = useServices();
-  // WeCode：拉一次网关模型清单（TTL 1 分钟），让会话选择器的过滤在
-  // 从未打开过模型设置的情况下也能生效。清单到达后强制重算菜单。
+  const { zgateService, providerSettingsService } = useServices();
+  // WeCode：把网关模型清单同步到本地（补齐"网站有、本地缺"的模型），并让会话选择器的
+  // 过滤与菜单用上最新清单。
+  //
+  // 修复的 bug：以前只在"模型设置页挂载"时才补齐，会话选择器只在挂载时拉一次过滤清单，
+  // 于是网站换了模型后选择器长期不变，只能重启应用才看到。
+  // 现在的触发点：挂载 / 打开模型下拉（强制重拉，看到的永远是网站当下的）/ 窗口重新聚焦。
   const [wecodeGatewayTick, setWecodeGatewayTick] = useState(0);
+  const runWeCodeGatewaySync = useCallback(
+    (force: boolean) => {
+      void syncWeCodeGatewayModels({ zgateService, providerSettingsService, force })
+        .then((res) => {
+          // synced=false 表示被单飞/最小间隔拦下（清单没变化），不必重算菜单
+          if (res.synced) setWecodeGatewayTick((v) => v + 1);
+        })
+        .catch(() => undefined);
+    },
+    [zgateService, providerSettingsService],
+  );
   useEffect(() => {
-    let cancelled = false;
-    void ensureWeCodeGatewayModels(zgateService)
-      .then((ids) => {
-        if (!cancelled && ids) setWecodeGatewayTick((v) => v + 1);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [zgateService]);
+    runWeCodeGatewaySync(false);
+  }, [runWeCodeGatewaySync]);
+  useEffect(() => {
+    const onFocus = () => runWeCodeGatewaySync(false);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [runWeCodeGatewaySync]);
   const displayProvider = provider ?? ZCODE_AGENT_PROVIDER;
   // 配置面读取：workspace 缺省目录（taskId=null），不读旧会话态。
   const { error: configOptionsError } = useToolbarConfigOptions(
@@ -505,9 +517,12 @@ function V4ComposerModelControlsImpl({
   }, []);
   const handleModelPickerOpenChange = useCallback(
     (open: boolean) => {
+      // 打开模型下拉就强制重拉一次网关清单：主人看到的是网站当下的模型，
+      // 不再需要重启应用（"变动不及时"就是从这里修掉的）。
+      if (open) runWeCodeGatewaySync(true);
       onConfigPickerOpenChange("model", open);
     },
-    [onConfigPickerOpenChange],
+    [onConfigPickerOpenChange, runWeCodeGatewaySync],
   );
   const handleThoughtPickerOpenChange = useCallback(
     (open: boolean) => {
