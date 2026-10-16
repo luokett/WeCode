@@ -1,14 +1,57 @@
 import { createFileSystemError, type FileSystemPort } from "@zcode/contracts";
 
+/**
+ * 路径分隔符归一化。
+ * 背景：测试里手写 mock 键时惯用 `/`（例如 `${memoryRoot}/MEMORY.md`），而运行时的
+ * `path.join` 在 Windows 上产出 `\`。真实文件系统不在意这个差异，但内存 mock 是按
+ * 字面键查表的，于是同一份代码在 macOS/Linux 上测试通过、在 Windows 上"文件不存在"
+ * ——这类失败会伪装成产品 bug（例如"持久记忆索引读不到""子智能体写出的文件读不到"）。
+ *
+ * 做法：`files` 用 Proxy 包一层，**任何**按字符串键的读写/存在性判断都先归一化。
+ * 这样产品代码（走 FileSystemPort）与测试里对 `files[...]` 的直接读写用的是同一套键。
+ */
+const normalizePathKey = (path: string): string => String(path).replace(/\\/g, "/");
+
+function createNormalizedFileMap(initial: Record<string, string>): Record<string, string> {
+  const backing: Record<string, string> = {};
+  for (const [key, value] of Object.entries(initial)) backing[normalizePathKey(key)] = value;
+  return new Proxy(backing, {
+    get: (target, key) =>
+      typeof key === "string" ? target[normalizePathKey(key)] : Reflect.get(target, key),
+    set: (target, key, value) => {
+      if (typeof key !== "string") return Reflect.set(target, key, value);
+      target[normalizePathKey(key)] = value as string;
+      return true;
+    },
+    has: (target, key) => (typeof key === "string" ? normalizePathKey(key) in target : Reflect.has(target, key)),
+    deleteProperty: (target, key) => {
+      if (typeof key !== "string") return Reflect.deleteProperty(target, key);
+      delete target[normalizePathKey(key)];
+      return true;
+    },
+    ownKeys: (target) => Reflect.ownKeys(target),
+    getOwnPropertyDescriptor: (target, key) =>
+      Reflect.getOwnPropertyDescriptor(target, typeof key === "string" ? normalizePathKey(key) : key),
+  });
+}
+
 export class MemoryFileSystem implements FileSystemPort {
   readonly createdDirectories = new Set<string>();
   readonly readRequests: Array<{ maxBytes?: number; path: string }> = [];
   readonly searchFileRequests: Array<{ maxResults?: number; path: string; pattern: string }> = [];
+  /** 分隔符无关的文件表：产品代码与测试都用同一套键（见 normalizePathKey 注释） */
+  readonly files: Record<string, string>;
 
   constructor(
-    readonly files: Record<string, string>,
+    initialFiles: Record<string, string>,
     private readonly fileMtimes: Readonly<Record<string, number>> = {},
-  ) {}
+  ) {
+    this.files = createNormalizedFileMap(initialFiles);
+  }
+
+  private contentAt(path: string): string | undefined {
+    return this.files[normalizePathKey(path)];
+  }
 
   async createDirectory(request: { path: string }) {
     this.createdDirectories.add(request.path);
@@ -19,7 +62,7 @@ export class MemoryFileSystem implements FileSystemPort {
     if (this.createdDirectories.has(request.path)) {
       return { kind: "directory" as const, path: request.path, sizeBytes: 0 };
     }
-    const content = this.files[request.path];
+    const content = this.contentAt(request.path);
     if (content === undefined) throw missingFile(request.path);
     return {
       kind: "file" as const,
@@ -31,7 +74,7 @@ export class MemoryFileSystem implements FileSystemPort {
 
   async readTextFile(request: { path: string; encoding?: BufferEncoding; maxBytes?: number }) {
     this.readRequests.push({ maxBytes: request.maxBytes, path: request.path });
-    const content = this.files[request.path];
+    const content = this.contentAt(request.path);
     if (content === undefined) throw missingFile(request.path);
     const sizeBytes = Buffer.byteLength(content, "utf8");
     const maxBytes = request.maxBytes ?? sizeBytes;
@@ -49,7 +92,7 @@ export class MemoryFileSystem implements FileSystemPort {
 
   async readBinaryFile(request: { path: string; maxBytes?: number }) {
     this.readRequests.push({ maxBytes: request.maxBytes, path: request.path });
-    const content = this.files[request.path];
+    const content = this.contentAt(request.path);
     if (content === undefined) throw missingFile(request.path);
     const buffer = Buffer.from(content, "utf8");
     if (request.maxBytes !== undefined && buffer.byteLength > request.maxBytes) {
@@ -75,7 +118,7 @@ export class MemoryFileSystem implements FileSystemPort {
     maxBytes?: number;
   }) {
     this.readRequests.push({ maxBytes: request.maxBytes, path: request.path });
-    const content = this.files[request.path];
+    const content = this.contentAt(request.path);
     if (content === undefined) throw missingFile(request.path);
     const sizeBytes = Buffer.byteLength(content, "utf8");
     if (request.maxBytes !== undefined && sizeBytes > request.maxBytes) {
@@ -107,6 +150,7 @@ export class MemoryFileSystem implements FileSystemPort {
   }
 
   async writeTextFile(request: { content: string; path: string }) {
+    // files 是归一化 Proxy：写入与读取自动落在同一个键上，分隔符差异不会造出"两个文件"
     this.files[request.path] = request.content;
     return { bytesWritten: Buffer.byteLength(request.content, "utf8"), path: request.path };
   }
@@ -119,9 +163,10 @@ export class MemoryFileSystem implements FileSystemPort {
   }
 
   async listDirectory(request: { path: string }) {
-    const prefix = `${request.path.replace(/\/+$/, "")}/`;
+    const prefix = `${normalizePathKey(request.path).replace(/\/+$/, "")}/`;
     const seen = new Set<string>();
-    const entries = Object.keys(this.files).flatMap((path) => {
+    const entries = Object.keys(this.files).flatMap((rawPath) => {
+      const path = normalizePathKey(rawPath);
       if (!path.startsWith(prefix)) return [];
       const rest = path.slice(prefix.length);
       const [name] = rest.split("/");
@@ -150,11 +195,11 @@ export class MemoryFileSystem implements FileSystemPort {
       path: request.path,
       pattern: request.pattern,
     });
-    const prefix = `${request.path.replace(/\/+$/, "")}/`;
+    const prefix = `${normalizePathKey(request.path).replace(/\/+$/, "")}/`;
     const files = Object.keys(this.files)
-      .filter((path) => path.startsWith(prefix))
-      .filter((path) => !path.slice(prefix.length).includes("/"))
-      .filter((path) => (request.pattern === "*.md" ? path.endsWith(".md") : true))
+      .filter((rawPath) => normalizePathKey(rawPath).startsWith(prefix))
+      .filter((rawPath) => !normalizePathKey(rawPath).slice(prefix.length).includes("/"))
+      .filter((rawPath) => (request.pattern === "*.md" ? rawPath.endsWith(".md") : true))
       .slice(0, request.maxResults);
     return {
       durationMs: 0,
