@@ -19,12 +19,38 @@ export const PLAN_VERSION = 1;
 
 const DEFAULT_OUTPUT = { width: 1920, height: 1080, fps: 30, crf: 16, sampleRate: 48000, channels: 2 };
 const SUPPORTED_FIT = new Set(["cover", "contain", "stretch"]);
-const KNOWN_KINDS = new Set(["video", "audio", "subtitle"]);
+const KNOWN_KINDS = new Set(["video", "audio", "subtitle", "title"]);
 
 const sec = (value, fallback = 0) => {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 };
+
+/** 偶数化：h264 的 crop/scale 要偶数边长，奇数会直接报错 */
+const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+
+/**
+ * 放大镜参数规整：crop 落到源片像素网格内、边长取偶。
+ * w/h 缺省取源宽的 1/3（16:9 下比例自然），越界则整块平移回画面内。
+ */
+function normalizeZoom(raw, source) {
+  const w = even(Number(raw?.w ?? source.width / 3));
+  const h = even(Number(raw?.h ?? (w * source.height) / source.width));
+  const x = Math.max(0, Math.min(Math.round(Number(raw?.x ?? (source.width - w) / 2)), source.width - w));
+  const y = Math.max(0, Math.min(Math.round(Number(raw?.y ?? (source.height - h) / 2)), source.height - h));
+  return {
+    atMs: Math.round(sec(raw?.at, 0) * 1000),
+    durationMs: Math.round(sec(raw?.duration, 2) * 1000),
+    w: Math.min(w, source.width),
+    h: Math.min(h, source.height),
+    x,
+    y,
+    outW: raw?.outW === undefined ? null : even(Number(raw.outW)),
+    atX: raw?.atX ?? null,
+    atY: raw?.atY ?? null,
+    border: raw?.border ?? null,
+  };
+}
 
 /**
  * @param timeline 时间线对象（见 timeline.schema.json）
@@ -60,6 +86,7 @@ export function compileTimeline(timeline, options = {}) {
   let mainCursorMs = 0;
   const audioClips = [];
   const subtitles = [];
+  const titles = [];
 
   for (const raw of timeline?.clips ?? []) {
     const clipId = raw?.id ?? "(未命名)";
@@ -71,6 +98,24 @@ export function compileTimeline(timeline, options = {}) {
     const wantsMainTrack = track.kind === "video" && track.id === (timeline.mainVideoTrack ?? "v1");
     const atMs = raw.at === undefined && wantsMainTrack ? mainCursorMs : Math.round(sec(raw.at, 0) * 1000);
 
+    if (track.kind === "title") {
+      // 标题/标注卡：烧在画面上（ffmpeg drawtext），用于章节卡、标注、来源行
+      const text = String(raw.text ?? "").trim();
+      if (!text) {
+        errors.push(`标题 clip ${clipId} 没有 text`);
+        continue;
+      }
+      const durationMs = Math.round(sec(raw.duration, 2) * 1000);
+      titles.push({
+        clipId, text, atMs, durationMs,
+        size: raw.size ?? 64,
+        x: raw.x ?? null, y: raw.y ?? null,
+        color: raw.color ?? "#f2f6fb",
+        box: raw.box === true,
+        mono: raw.mono === true,
+      });
+      continue;
+    }
     if (track.kind === "subtitle") {
       const text = String(raw.text ?? "").trim();
       if (!text) {
@@ -123,7 +168,10 @@ export function compileTimeline(timeline, options = {}) {
         continue;
       }
       const fit = raw.fit ?? "cover";
+      const speed = Number(raw.speed ?? 1);
+      if (!Number.isFinite(speed) || speed <= 0) errors.push(`clip ${clipId} 的 speed 非法：${raw.speed}`);
       if (!SUPPORTED_FIT.has(fit)) errors.push(`clip ${clipId} 的 fit 非法：${fit}`);
+      const usedSpeed = Number.isFinite(speed) && speed > 0 ? speed : 1;
       const entry = {
         clipId,
         src: srcRaw,
@@ -132,10 +180,19 @@ export function compileTimeline(timeline, options = {}) {
         inMs,
         outMs,
         atMs,
-        durMs,
+        // 变速后画面上占的时长 = 源时长 / speed
+        durMs: explicitDurationMs ?? Math.round((outMs - inMs) / usedSpeed),
+        speed: usedSpeed,
+        zoom: raw.zoom ? normalizeZoom(raw.zoom, info.video) : null,
         fit,
         source: { width: info.video.width, height: info.video.height, fps: info.video.fps, durationMs: info.durationMs },
       };
+      // 放大镜窗口必须落在这一段**在屏幕上的**时长里，否则观众看不到
+      if (entry.zoom && entry.zoom.atMs + entry.zoom.durationMs > entry.durMs + 100) {
+        warnings.push(
+          `clip ${clipId} 的放大镜窗口（${entry.zoom.atMs}-${entry.zoom.atMs + entry.zoom.durationMs}ms）超出该段屏幕时长 ${entry.durMs}ms，超出部分不可见`,
+        );
+      }
       if (wantsMainTrack) {
         videoSegments.push(entry);
         mainCursorMs = entry.atMs + entry.durMs;
@@ -147,7 +204,7 @@ export function compileTimeline(timeline, options = {}) {
           width: raw.width ?? null,
         });
       }
-      // 视频自带的音轨：默认保留（mute: true 则不混入）
+      // 视频自带的音轨：默认保留（mute: true 则不混入）；变速段的原声在渲染期用 atempo 跟着变速
       if (info.audio && raw.mute !== true) {
         audioClips.push({
           clipId: `${clipId}:src-audio`,
@@ -157,6 +214,7 @@ export function compileTimeline(timeline, options = {}) {
           outMs,
           atMs,
           durMs,
+          speed: usedSpeed,
           gain: raw.gain ?? 1,
           fadeInMs: Math.round(sec(raw.fadeIn, 0) * 1000),
           fadeOutMs: Math.round(sec(raw.fadeOut, 0) * 1000),
@@ -206,10 +264,11 @@ export function compileTimeline(timeline, options = {}) {
   const overlayEndMs = overlays.length ? Math.max(...overlays.map((o) => o.atMs + o.durMs)) : 0;
   const audioEndMs = audioClips.length ? Math.max(...audioClips.map((a) => a.atMs + a.durMs)) : 0;
   const subtitleEndMs = subtitles.length ? Math.max(...subtitles.map((s) => s.atMs + s.durationMs)) : 0;
+  const titleEndMs = titles.length ? Math.max(...titles.map((t) => t.atMs + t.durationMs)) : 0;
   // 片长由**画面**决定（视频轨/叠加/字幕），音频不算——铺底 BGM 往往是整首歌，
   // 让它决定片长会把成片拉到几分钟。超出片长的音频由渲染期 `-t` 裁掉。
   const explicitDurationMs = timeline.duration === undefined ? 0 : Math.round(sec(timeline.duration, 0) * 1000);
-  const durationMs = Math.max(videoEndMs, overlayEndMs, subtitleEndMs, explicitDurationMs);
+  const durationMs = Math.max(videoEndMs, overlayEndMs, subtitleEndMs, titleEndMs, explicitDurationMs);
   if (videoEndMs === 0 && audioEndMs > 0) {
     warnings.push("没有视频片段，片长按音频算（纯音频时间线）");
   } else if (audioEndMs > 0 && durationMs > videoEndMs + 200) {
@@ -231,10 +290,17 @@ export function compileTimeline(timeline, options = {}) {
     output,
     durationMs: effectiveDurationMs,
     mainVideoTrack: timeline.mainVideoTrack ?? "v1",
+    // 画面淡入/淡出：片尾卡要压在黑底上才读得清，淡出必须发生在文字层**之前**
+    fade: {
+      inMs: Math.round(sec(timeline.fadeIn, 0) * 1000),
+      outAtMs: timeline.fadeOut === undefined ? 0 : Math.round(sec(timeline.fadeOut?.at, 0) * 1000),
+      outDurMs: timeline.fadeOut === undefined ? 0 : Math.round(sec(timeline.fadeOut?.duration, 0) * 1000),
+    },
     videoSegments: videoSegments.map(({ source, ...rest }) => ({ ...rest, sourceSummary: `${source.width}x${source.height}@${source.fps}` })),
     overlays,
     audio: audioClips,
     subtitles,
+    titles,
     warnings,
   };
   return { plan, errors, warnings };

@@ -20,6 +20,13 @@ const FFMPEG = ffmpegPath();
 const q = (p) => String(p).replace(/\\/g, "/").replace(/'/g, "'\\''");
 /** ffmpeg 滤镜里的路径要转义 Windows 盘符冒号（subtitles=srt 的经典坑）：C:/a.srt → C\:/a.srt */
 const filterPath = (p) => String(p).replace(/\\/g, "/").replace(/:/g, "\\:");
+/** drawtext 字体：等线 Bold（单面 TTF，TTC 字体集合在部分构建上加载不稳）；mono 用 Consolas */
+const FONT_TITLE = filterPath(process.env.WECODE_FONT_TITLE ?? "C:/Windows/Fonts/Dengb.ttf");
+const FONT_MONO = filterPath(process.env.WECODE_FONT_MONO ?? "C:/Windows/Fonts/consola.ttf");
+
+/** drawtext 文本转义：反斜杠 → 冒号 → 单引号（顺序不能反）；`\n` 由调用方拆行处理 */
+const dtText = (s) =>
+  String(s).replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'").replace(/%/g, "\\%");
 
 /** 主轨片段的 scale/crop/pad 滤镜（fit 决定怎么填满画布） */
 function fitFilter(fit, width, height) {
@@ -35,21 +42,26 @@ function seconds(ms) {
   return (ms / 1000).toFixed(3);
 }
 
-/** 字幕 → SRT（烧录用；ffmpeg 的 subtitles 滤镜读它） */
-function writeSrt(subtitles, file, style) {
-  const stamp = (ms) => {
-    const total = Math.max(0, ms);
-    const h = String(Math.floor(total / 3600000)).padStart(2, "0");
-    const m = String(Math.floor((total % 3600000) / 60000)).padStart(2, "0");
-    const s = String(Math.floor((total % 60000) / 1000)).padStart(2, "0");
-    const msec = String(Math.round(total % 1000)).padStart(3, "0");
-    return `${h}:${m}:${s},${msec}`;
-  };
-  const body = subtitles
-    .map((sub, i) => `${i + 1}\n${stamp(sub.atMs)} --> ${stamp(sub.atMs + sub.durationMs)}\n${sub.text}\n`)
-    .join("\n");
-  writeFileSync(file, body, "utf-8");
-  return style;
+/**
+ * 字幕与标题卡共用这条 drawtext 链，而不是走 subtitles= 的 libass：
+ *   - SRT 的 force_style 改不了 PlayRes（SRT→ASS 默认按 384×288 换算），1080p 上字号与边距
+ *     得手工折算；ASS 能钉 PlayRes，但要多写一个文件、多一个 fontconfig/fontsdir 的不确定因素
+ *   - 字体、\n 换行、冒号/引号转义只需维护一套（已验证：Dengb.ttf 中英混排正常）
+ * 注意文字层画在**叠加层之前**：放大镜/画中画会盖在字幕上，布局时要避开字幕带
+ */
+function textLayerFilter(label, outLabel, t, li, lineH, font) {
+  const opts = [
+    `fontfile='${font}'`,
+    `text='${dtText(t.text)}'`,
+    `fontsize=${t.size}`,
+    `fontcolor=${t.color}`,
+    `x=${t.x === null || t.x === undefined ? "(w-text_w)/2" : typeof t.x === "number" ? String(t.x) : `(${t.x})`}`,
+    `y=${t.y === null || t.y === undefined ? `${t.anchor === "bottom" ? `h-${t.marginV}-${t.lineCount * lineH}` : `(h-${t.lineCount * lineH})/2`}+${li * lineH}` : typeof t.y === "number" ? String(t.y + li * lineH) : `(${t.y})+${li * lineH}`}`,
+    `enable='between(t,${seconds(t.atMs)},${seconds(t.atMs + t.durationMs)})'`,
+    ...(t.box ? ["box=1", "boxcolor=black@0.45", "boxborderw=14"] : []),
+    ...(t.border ? [`borderw=${t.border}`, "bordercolor=black@0.85"] : []),
+  ];
+  return `[${label}]drawtext=${opts.join(":")}[${outLabel}]`;
 }
 
 export function renderTimeline(plan, options = {}) {
@@ -77,7 +89,7 @@ export function renderTimeline(plan, options = {}) {
         "-y", "-loglevel", "error",
         "-ss", seconds(seg.inMs), "-to", seconds(seg.outMs), "-i", seg.absPath,
         "-an",
-        "-vf", `${fitFilter(seg.fit, width, height)},fps=${fps},format=yuv420p`,
+        "-vf", `${fitFilter(seg.fit, width, height)},${seg.speed && seg.speed !== 1 ? `setpts=PTS/${seg.speed},` : ""}fps=${fps},format=yuv420p`,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf),
         file,
       ],
@@ -105,6 +117,28 @@ export function renderTimeline(plan, options = {}) {
   let vLabel = "0:v";
   let inputIndex = 1;
 
+  // 画面先于片长结束时（片尾卡/结束字幕的尾巴），冻结末帧补足画面 —— 否则输出视频流会
+  // 提前断掉，音频还在走，播放器上就是"黑屏但还有声音"
+  const pictureEndMs = Math.max(
+    0,
+    ...plan.videoSegments.map((s) => s.atMs + s.durMs),
+    ...plan.overlays.map((o) => o.atMs + o.durMs),
+  );
+  const tailMs = Math.round(plan.durationMs - pictureEndMs);
+  if (tailMs > 60) {
+    filters.push(`[0:v]tpad=stop_mode=clone:stop_duration=${seconds(tailMs)}[vtail]`);
+    vLabel = "vtail";
+  }
+
+  // 画面淡入/淡出（fade 必须在文字层之前：片尾卡要压在已经黑掉的画面上）
+  const fade = plan.fade ?? {};
+  if (fade.inMs > 0 || fade.outDurMs > 0) {
+    const parts = [`fade=t=in:st=0:d=${seconds(Math.max(1, fade.inMs))}`];
+    if (fade.outDurMs > 0) parts.push(`fade=t=out:st=${seconds(fade.outAtMs)}:d=${seconds(fade.outDurMs)}`);
+    filters.push(`[${vLabel}]${parts.join(",")}[vfade]`);
+    vLabel = "vfade";
+  }
+
   for (const [i, ov] of plan.overlays.entries()) {
     inputs.push("-i", ov.absPath);
     const w = ov.width ?? Math.round(width / 4);
@@ -120,13 +154,63 @@ export function renderTimeline(plan, options = {}) {
     inputIndex += 1;
   }
 
-  if (plan.subtitles.length) {
-    const srt = resolve(workDir, "subs.srt");
-    writeSrt(plan.subtitles, srt, null);
+  // 文字层：标题卡（默认整块居中）+ 字幕（默认底部居中、描边加底）走同一条 drawtext 链。
+  // 多行写法：文本里的 \n 拆成多条 drawtext 各自定位（drawtext 不认换行符）
+  const textLayers = [
+    ...(plan.titles ?? []).map((t) => ({
+      ...t,
+      anchor: "center",
+      mono: t.mono === true,
+      box: t.box === true,
+      border: 0,
+      marginV: 0,
+    })),
+    ...plan.subtitles.map((s) => ({
+      ...s,
+      anchor: "bottom",
+      mono: false,
+      box: true,
+      border: 2,
+      size: s.size ?? Math.round(height * 0.05), // 1080p → 54px
+      color: "#eef4f8",
+      marginV: Math.round(height * 0.06),
+    })),
+  ];
+  for (const [i, t] of textLayers.entries()) {
+    const lines = String(t.text).split("\n");
+    const lineH = Math.round(t.size * 1.3);
+    // Consolas 这类编程等宽字体没有 CJK 字形，中文会渲成豆腐块 —— 含中文的 mono 行回落中文字体
+    const wantsMono = t.mono === true;
+    const hasCjk = /[\u3000-\u9fff\uff00-\uffef]/.test(String(t.text));
+    const font = wantsMono && !hasCjk ? FONT_MONO : FONT_TITLE;
+    if (wantsMono && hasCjk) console.warn(`[render] 文字层 ${t.clipId} 标了 mono 但含中文，已回落中文字体`);
+    const layer = { ...t, lineCount: lines.length };
+    lines.forEach((line, li) => {
+      const outLabel = `t${i}${li}`;
+      filters.push(textLayerFilter(vLabel, outLabel, { ...layer, text: line }, li, lineH, font));
+      vLabel = outLabel;
+    });
+  }
+
+  // 放大镜：从原片裁一块放大 + 描边，按时间出现（讲关键帧时把观众的视线按过去）
+  // 注意时刻换算：z.atMs 是**片内时间线时刻**，取源要用 inMs + z.atMs × speed（变速片不能直接拿 atMs 去 seek）
+  for (const [i, clip] of plan.videoSegments.filter((c) => c.zoom).entries()) {
+    const z = clip.zoom;
+    const speed = clip.speed ?? 1;
+    const srcAtMs = clip.inMs + Math.round(z.atMs * speed);
+    const srcDurMs = Math.round(z.durationMs * speed);
+    inputs.push("-ss", seconds(srcAtMs), "-t", seconds(srcDurMs), "-i", clip.absPath);
+    const srcIdx = inputIndex;
+    inputIndex += 1;
+    const outW = z.outW ?? 720;
     filters.push(
-      `[${vLabel}]subtitles='${filterPath(srt)}':force_style='FontName=Microsoft YaHei,FontSize=26,PrimaryColour=&H00F4F1E8,OutlineColour=&HA0000000,BorderStyle=1,Outline=2,Shadow=0,MarginV=64'[vsub]`,
+      `[${srcIdx}:v]crop=${z.w}:${z.h}:${z.x}:${z.y},scale=${outW}:${Math.round((outW * z.h) / z.w)},setsar=1,` +
+        `drawbox=x=0:y=0:w=iw:h=ih:color=${z.border ?? "0xffb066"}@0.9:t=4[zm${i}]`,
     );
-    vLabel = "vsub";
+    filters.push(
+      `[${vLabel}][zm${i}]overlay=${z.atX ?? "(W-w)/2"}:${z.atY ?? "(H-h)/2"}:enable='between(t,${seconds(clip.atMs + z.atMs)},${seconds(clip.atMs + z.atMs + z.durationMs)})'[vz${i}]`,
+    );
+    vLabel = `vz${i}`;
   }
 
   const audioLabels = [];
@@ -143,6 +227,13 @@ export function renderTimeline(plan, options = {}) {
     if (clip.fadeOutMs > 0) {
       const fadeStart = Math.max(0, clip.durMs - clip.fadeOutMs) / 1000;
       chain.push(`afade=t=out:st=${fadeStart.toFixed(3)}:d=${seconds(clip.fadeOutMs)}`);
+    }
+    if (clip.speed && clip.speed !== 1) {
+      // atempo 单次只接受 0.5–2.0，超出就串联两段
+      let remain = clip.speed;
+      while (remain > 2.0) { chain.push("atempo=2.0"); remain /= 2; }
+      while (remain < 0.5) { chain.push("atempo=0.5"); remain /= 0.5; }
+      chain.push(`atempo=${remain.toFixed(3)}`);
     }
     if (clip.atMs > 0) chain.push(`adelay=${clip.atMs}|${clip.atMs}`);
     chain.push(`aresample=${sampleRate}`, `aformat=channel_layouts=${channels === 2 ? "stereo" : "mono"}`);
@@ -169,7 +260,7 @@ export function renderTimeline(plan, options = {}) {
     "-movflags", "+faststart",
     outPath,
   ];
-  if (filters.length > 0 || audioOut) {
+  if (filters.length > 0 || audioOut || (plan.titles ?? []).length > 0) {
     runOrPrint(argv, `叠加/混音/字幕 → ${basename(outPath)}`);
   } else {
     // 既无叠加也无音频：底片就是成片，但仍按计划时长与参数落盘
