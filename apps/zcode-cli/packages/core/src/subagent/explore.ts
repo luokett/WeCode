@@ -57,6 +57,9 @@ export function buildExploreAgentPrompt(options: ExploreAgentPromptOptions): str
     `- Use Bash ONLY for read-only operations (${bashReadOnlyCommands})`,
     "- NEVER use Bash for: mkdir, touch, rm, cp, mv, git add, git commit, npm install, pip install, or any file creation/modification",
     "- Adapt your search approach based on the thoroughness level specified by the caller",
+    // 冷启动是子智能体最贵的开销：它看不到调用方与用户的对话，只能把已知事实重新发现一遍，
+    // 于是同样的活儿要花主智能体两倍的时间。调用方被要求给出"已知上下文"，这里要求信它。
+    '- If the caller provides a "Known context" block (or states established facts), treat it as verified: do NOT re-read or re-verify what it already covers. Spend your budget only on what it leaves unknown — and if something you were told turns out not to hold, say so in your report.',
     "- Communicate your final report directly as a regular message - do NOT attempt to create files",
     "",
     "NOTE: You are meant to be a fast agent that returns output as quickly as possible. In order to achieve this you must:",
