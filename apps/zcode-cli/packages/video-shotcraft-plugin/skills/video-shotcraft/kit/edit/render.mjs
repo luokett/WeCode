@@ -47,17 +47,48 @@ function seconds(ms) {
  *   - SRT 的 force_style 改不了 PlayRes（SRT→ASS 默认按 384×288 换算），1080p 上字号与边距
  *     得手工折算；ASS 能钉 PlayRes，但要多写一个文件、多一个 fontconfig/fontsdir 的不确定因素
  *   - 字体、\n 换行、冒号/引号转义只需维护一套（已验证：Dengb.ttf 中英混排正常）
- * 注意文字层画在**叠加层之前**：放大镜/画中画会盖在字幕上，布局时要避开字幕带
+ * 文字层最后画（压在所有叠加之上），保证永远可读。
+ * 入场动画：x/y/alpha 都是逐帧表达式，滑入用"基准位置 + 偏移×(1−缓动)"，
+ * 淡入淡出用 alpha 乘积；stagger 让多行依次进场，不是一个整块蹦出来。
  */
 function textLayerFilter(label, outLabel, t, li, lineH, font) {
+  const startSec = seconds(t.atMs + li * (t.staggerMs ?? 0));
+  const endSec = seconds(t.atMs + t.durationMs);
+  const anim = t.anim ?? null;
+  const ease = (() => {
+    const p = `min(1,max(0,(t-${startSec})/0.45))`;
+    return `(${p}*${p}*(3-2*${p}))`;
+  })();
+  const baseY =
+    t.y === null || t.y === undefined
+      ? t.anchor === "bottom"
+        ? `h-${t.marginV}-${t.lineCount * lineH}`
+        : `(h-${t.lineCount * lineH})/2`
+      : typeof t.y === "number"
+        ? String(t.y)
+        : `(${t.y})`;
+  const baseX = t.x === null || t.x === undefined ? "(w-text_w)/2" : typeof t.x === "number" ? String(t.x) : `(${t.x})`;
+  const yBase = `${baseY}+${li * lineH}`;
+  const off = t.animOffset ?? 42;
+  let yExpr = yBase;
+  let xExpr = baseX;
+  if (anim === "slideUp" || anim === "rise") yExpr = `${yBase}+${off}*(1-${ease})`;
+  if (anim === "slideDown") yExpr = `${yBase}-${off}*(1-${ease})`;
+  if (anim === "slideLeft") xExpr = `${baseX}+${off}*(1-${ease})`;
+  if (anim === "slideRight") xExpr = `${baseX}-${off}*(1-${ease})`;
+  const alphaIn = anim ? `min(1,max(0,(t-${startSec})/0.3))` : "1";
+  const alphaOut = `min(1,max(0,(${endSec}-t)/0.28))`;
+  // x/y 一旦是表达式就必须加引号：min(1,max(0,…)) 里的逗号在滤镜语法里是参数分隔符
+  const qExpr = (v) => (/^[\d.]+$/.test(v) ? v : `'${v}'`);
   const opts = [
     `fontfile='${font}'`,
     `text='${dtText(t.text)}'`,
     `fontsize=${t.size}`,
     `fontcolor=${t.color}`,
-    `x=${t.x === null || t.x === undefined ? "(w-text_w)/2" : typeof t.x === "number" ? String(t.x) : `(${t.x})`}`,
-    `y=${t.y === null || t.y === undefined ? `${t.anchor === "bottom" ? `h-${t.marginV}-${t.lineCount * lineH}` : `(h-${t.lineCount * lineH})/2`}+${li * lineH}` : typeof t.y === "number" ? String(t.y + li * lineH) : `(${t.y})+${li * lineH}`}`,
-    `enable='between(t,${seconds(t.atMs)},${seconds(t.atMs + t.durationMs)})'`,
+    `x=${qExpr(xExpr)}`,
+    `y=${qExpr(yExpr)}`,
+    `alpha='(${alphaIn})*(${alphaOut})'`,
+    `enable='between(t,${startSec},${endSec})'`,
     ...(t.box ? ["box=1", "boxcolor=black@0.45", "boxborderw=14"] : []),
     ...(t.border ? [`borderw=${t.border}`, "bordercolor=black@0.85"] : []),
   ];
@@ -98,25 +129,50 @@ export function renderTimeline(plan, options = {}) {
     return file;
   });
 
-  // ── ② 拼接底片 ───────────────────────────────────────────────────
-  const baseFile = resolve(workDir, "base.mp4");
-  if (segFiles.length === 1) {
-    runOrPrint(["-y", "-loglevel", "error", "-i", segFiles[0], "-c", "copy", baseFile], "底片（单段直接复制）");
+  // ── ② 底片 ────────────────────────────────────────────────────────
+  // 无转场：concat demuxer 拼成 base.mp4（一次编码，快）
+  // 有转场：各段必须是独立输入，走 xfade 链（转场期间两段重叠，落点由 compile 重算）
+  const inputs = [];
+  const filters = [];
+  let vLabel;
+  let inputIndex;
+  if (plan.videoSegments.some((s) => s.transition)) {
+    for (const file of segFiles) inputs.push("-i", file);
+    inputIndex = segFiles.length;
+    vLabel = "0:v";
+    for (let i = 1; i < plan.videoSegments.length; i += 1) {
+      const prev = plan.videoSegments[i - 1];
+      const seg = plan.videoSegments[i];
+      const x = seg.transition ? seg.transition.durationMs / 1000 : 0;
+      const out = `vx${i}`;
+      if (x > 0) {
+        const offset = Math.max(0, (prev.atMs + prev.durMs) / 1000 - x);
+        filters.push(
+          `[${vLabel}][${i}:v]xfade=transition=${seg.transition.type}:duration=${x.toFixed(3)}:offset=${offset.toFixed(3)}[${out}]`,
+        );
+      } else {
+        filters.push(`[${vLabel}][${i}:v]concat=n=2:v=1:a=0[${out}]`);
+      }
+      vLabel = out;
+    }
   } else {
-    const listFile = resolve(workDir, "concat.txt");
-    writeFileSync(listFile, segFiles.map((f) => `file '${q(f)}'`).join("\n") + "\n", "utf-8");
-    runOrPrint(
-      ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), "-pix_fmt", "yuv420p", baseFile],
-      `拼接 ${segFiles.length} 段`,
-    );
+    const baseFile = resolve(workDir, "base.mp4");
+    if (segFiles.length === 1) {
+      runOrPrint(["-y", "-loglevel", "error", "-i", segFiles[0], "-c", "copy", baseFile], "底片（单段直接复制）");
+    } else {
+      const listFile = resolve(workDir, "concat.txt");
+      writeFileSync(listFile, segFiles.map((f) => `file '${q(f)}'`).join("\n") + "\n", "utf-8");
+      runOrPrint(
+        ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listFile, "-c:v", "libx264", "-preset", "veryfast", "-crf", String(crf), "-pix_fmt", "yuv420p", baseFile],
+        `拼接 ${segFiles.length} 段`,
+      );
+    }
+    inputs.push("-i", baseFile);
+    inputIndex = 1;
+    vLabel = "0:v";
   }
 
-  // ── ③ 叠加 / 混音 / 字幕 ──────────────────────────────────────────
-  const inputs = ["-i", baseFile];
-  const filters = [];
-  let vLabel = "0:v";
-  let inputIndex = 1;
-
+  // ── ③ 画面包装 → 图形层 → 叠加 → 文字 ─────────────────────────────
   // 画面先于片长结束时（片尾卡/结束字幕的尾巴），冻结末帧补足画面 —— 否则输出视频流会
   // 提前断掉，音频还在走，播放器上就是"黑屏但还有声音"
   const pictureEndMs = Math.max(
@@ -126,11 +182,11 @@ export function renderTimeline(plan, options = {}) {
   );
   const tailMs = Math.round(plan.durationMs - pictureEndMs);
   if (tailMs > 60) {
-    filters.push(`[0:v]tpad=stop_mode=clone:stop_duration=${seconds(tailMs)}[vtail]`);
+    filters.push(`[${vLabel}]tpad=stop_mode=clone:stop_duration=${seconds(tailMs)}[vtail]`);
     vLabel = "vtail";
   }
 
-  // 画面淡入/淡出（fade 必须在文字层之前：片尾卡要压在已经黑掉的画面上）
+  // 画面淡入/淡出（fade 在文字层之前：片尾卡要压在已经黑掉的画面上）
   const fade = plan.fade ?? {};
   if (fade.inMs > 0 || fade.outDurMs > 0) {
     const parts = [`fade=t=in:st=0:d=${seconds(Math.max(1, fade.inMs))}`];
@@ -139,13 +195,64 @@ export function renderTimeline(plan, options = {}) {
     vLabel = "vfade";
   }
 
+  // 调色（预设串由 compile 解析进计划，渲染器不重复维护一份表）
+  if (plan.gradeFilter) {
+    filters.push(`[${vLabel}]${plan.gradeFilter}[vgrade]`);
+    vLabel = "vgrade";
+  }
+
+  // 画面包装：泛光（模糊后 screen 叠回，出光晕）→ 暗角 → 颗粒
+  const finish = plan.finish ?? {};
+  if (finish.bloom > 0) {
+    const b = Math.min(1, Math.max(0, finish.bloom));
+    filters.push(
+      `[${vLabel}]split[blA][blB];[blB]gblur=sigma=${Math.round(6 + 22 * b)},eq=brightness=${(0.02 + 0.06 * b).toFixed(3)}[blC];` +
+        `[blA][blC]blend=all_mode=screen:all_opacity=${(0.25 + 0.45 * b).toFixed(2)}[vbloom]`,
+    );
+    vLabel = "vbloom";
+  }
+  if (finish.vignette > 0) {
+    // PI/5 是默认强度；数值越大暗角越轻（角度越大越柔和）
+    const angle = (Math.PI / (2.2 + 3.6 * Math.min(1, finish.vignette))).toFixed(4);
+    filters.push(`[${vLabel}]vignette=angle=${angle}[vvig]`);
+    vLabel = "vvig";
+  }
+  if (finish.grain > 0) {
+    filters.push(`[${vLabel}]noise=alls=${Math.round(3 + 14 * Math.min(1, finish.grain))}:allf=t+u[vgrain]`);
+    vLabel = "vgrain";
+  }
+
+  // 图形层：细线/色块（章节分隔线、进度条），可随 t 生长
+  for (const [i, d] of (plan.draws ?? []).entries()) {
+    const thickness = Math.max(1, Math.round(d.thickness));
+    const boxW = d.shape === "box" ? (d.w ?? Math.round(width * 0.28)) : (d.w ?? Math.round(width * 0.28));
+    const boxH = d.shape === "box" ? (d.h ?? Math.round(height * 0.12)) : thickness;
+    const x = d.x ?? 0;
+    const y = d.y ?? Math.round(height * 0.86);
+    const growMs = Math.min(d.durationMs, d.growMs ?? 700);
+    const wExpr = d.grow ? `'${boxW}*min(1,max(0,(t-${seconds(d.atMs)})/${seconds(growMs)}))'` : String(boxW);
+    filters.push(
+      `[${vLabel}]drawbox=x=${x}:y=${y}:w=${wExpr}:h=${boxH}:color=${d.color}@${d.opacity}:t=fill:` +
+        `enable='between(t,${seconds(d.atMs)},${seconds(d.atMs + d.durationMs)})'[d${i}]`,
+    );
+    vLabel = `d${i}`;
+  }
+
+  // 叠加层（画中画 / 分屏网格 / 双重曝光）：给 height 就按精确框 cover 裁切；
+  // opacity < 1 做半透明叠影（双重曝光就是两段各半透明地压在一起）
   for (const [i, ov] of plan.overlays.entries()) {
     inputs.push("-i", ov.absPath);
-    const w = ov.width ?? Math.round(width / 4);
-    const x = ov.x ?? width - w - 48;
-    const y = ov.y ?? height - Math.round((w * (ov.source?.height ?? 9)) / (ov.source?.width ?? 16)) - 48;
+    const boxW = ov.width ?? Math.round(width / 4);
+    const boxH = ov.height ?? null;
+    const x = ov.x ?? width - boxW - 48;
+    const y = ov.y ?? (boxH ? height - boxH - 48 : height - Math.round((boxW * (ov.source?.height ?? 9)) / (ov.source?.width ?? 16)) - 48);
+    const scale = boxH
+      ? `scale=${boxW}:${boxH}:force_original_aspect_ratio=increase,crop=${boxW}:${boxH}`
+      : `scale=${boxW}:-2`;
+    const alpha = Math.min(1, Math.max(0.02, Number(ov.opacity ?? 1)));
     filters.push(
-      `[${inputIndex}:v]trim=start=${seconds(ov.inMs)}:end=${seconds(ov.outMs)},setpts=PTS-STARTPTS+${seconds(ov.atMs)}/TB,scale=${w}:-2,setsar=1[ov${i}]`,
+      `[${inputIndex}:v]trim=start=${seconds(ov.inMs)}:end=${seconds(ov.outMs)},setpts=PTS-STARTPTS+${seconds(ov.atMs)}/TB,` +
+        `${scale},setsar=1,format=yuva420p,colorchannelmixer=aa=${alpha.toFixed(3)}[ov${i}]`,
     );
     filters.push(
       `[${vLabel}][ov${i}]overlay=${x}:${y}:enable='between(t,${seconds(ov.atMs)},${seconds(ov.atMs + ov.durMs)})'[v${i}]`,
@@ -164,6 +271,7 @@ export function renderTimeline(plan, options = {}) {
       box: t.box === true,
       border: 0,
       marginV: 0,
+      staggerMs: Math.round((t.stagger ?? 0) * 1000),
     })),
     ...plan.subtitles.map((s) => ({
       ...s,
@@ -171,6 +279,7 @@ export function renderTimeline(plan, options = {}) {
       mono: false,
       box: true,
       border: 2,
+      staggerMs: 0,
       size: s.size ?? Math.round(height * 0.05), // 1080p → 54px
       color: "#eef4f8",
       marginV: Math.round(height * 0.06),

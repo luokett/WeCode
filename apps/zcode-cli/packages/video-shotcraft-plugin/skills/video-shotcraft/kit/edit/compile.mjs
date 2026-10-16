@@ -19,7 +19,23 @@ export const PLAN_VERSION = 1;
 
 const DEFAULT_OUTPUT = { width: 1920, height: 1080, fps: 30, crf: 16, sampleRate: 48000, channels: 2 };
 const SUPPORTED_FIT = new Set(["cover", "contain", "stretch"]);
-const KNOWN_KINDS = new Set(["video", "audio", "subtitle", "title"]);
+const KNOWN_KINDS = new Set(["video", "audio", "subtitle", "title", "draw"]);
+/** xfade 支持的转场名（ffmpeg 内置）；写别的会当场报错，不做静默回退 */
+const XFADE_TRANSITIONS = new Set([
+  "fade", "fadeblack", "fadewhite", "distance", "wipeleft", "wiperight", "wipeup", "wipedown",
+  "slideleft", "slideright", "slideup", "slidedown", "smoothleft", "smoothright", "smoothup", "smoothdown",
+  "circleopen", "circleclose", "circlecrop", "rectcrop", "vertopen", "vertclose", "horzopen", "horzclose",
+  "dissolve", "pixelize", "radial", "hlslice", "hrslice", "vuslice", "vdslice", "squeezev", "squeezeh", "zoomin",
+]);
+/** 调色预设：乡野主题偏暖、抬阴影、略降饱和，出"黄昏胶片"味 */
+const GRADE_PRESETS = {
+  none: "",
+  warmfilm: "colorbalance=rs=.07:rm=.03:bs=-.07:bm=-.03,eq=contrast=1.06:saturation=1.1:brightness=0.012,curves=preset=medium_contrast",
+  golden: "colorbalance=rs=.1:rm=.05:bs=-.1:bm=-.04,eq=contrast=1.05:saturation=1.16:gamma=1.03",
+  bleach: "eq=contrast=1.18:saturation=0.62:brightness=0.02",
+  cool: "colorbalance=bs=.07:bm=.03:rs=-.05,eq=contrast=1.08:saturation=0.95",
+  muted: "eq=contrast=1.03:saturation=0.86:brightness=0.01,curves=preset=vintage",
+};
 
 const sec = (value, fallback = 0) => {
   const n = Number(value);
@@ -62,6 +78,10 @@ export function compileTimeline(timeline, options = {}) {
   const warnings = [];
   const baseDir = options.baseDir ?? process.cwd();
   const output = { ...DEFAULT_OUTPUT, ...(timeline?.output ?? {}) };
+  const gradeName = timeline?.grade ?? "none";
+  if (!(gradeName in GRADE_PRESETS)) {
+    errors.push(`未知调色预设：${gradeName}（可选：${Object.keys(GRADE_PRESETS).join(" / ")}）`);
+  }
 
   const tracks = new Map();
   for (const track of timeline?.tracks ?? []) {
@@ -87,6 +107,7 @@ export function compileTimeline(timeline, options = {}) {
   const audioClips = [];
   const subtitles = [];
   const titles = [];
+  const draws = [];
 
   for (const raw of timeline?.clips ?? []) {
     const clipId = raw?.id ?? "(未命名)";
@@ -112,7 +133,36 @@ export function compileTimeline(timeline, options = {}) {
         x: raw.x ?? null, y: raw.y ?? null,
         color: raw.color ?? "#f2f6fb",
         box: raw.box === true,
+        border: raw.border ?? 0,
         mono: raw.mono === true,
+        // 入场动画：slideUp/slideDown/slideLeft/rise/fade + 逐行错峰
+        anim: raw.anim ?? null,
+        stagger: raw.stagger === undefined ? 0 : Number(raw.stagger),
+        tracking: raw.tracking ?? null,
+      });
+      continue;
+    }
+    if (track.kind === "draw") {
+      // 图形层：细线/色块（章节分隔线、进度条、HUD 条），可随 t 生长
+      const durationMs = Math.round(sec(raw.duration, 1) * 1000);
+      if (durationMs <= 0) {
+        errors.push(`图形 clip ${clipId} 的 duration 必须 > 0`);
+        continue;
+      }
+      draws.push({
+        clipId,
+        shape: raw.shape ?? "line",
+        atMs,
+        durationMs,
+        x: raw.x ?? 0,
+        y: raw.y ?? null,
+        w: raw.w ?? null,
+        h: raw.h ?? null,
+        thickness: raw.thickness ?? raw.h ?? 4,
+        color: raw.color ?? "#e8d9b8",
+        opacity: raw.opacity ?? 0.9,
+        grow: raw.grow === true,
+        fade: raw.fade === true,
       });
       continue;
     }
@@ -171,6 +221,17 @@ export function compileTimeline(timeline, options = {}) {
       const speed = Number(raw.speed ?? 1);
       if (!Number.isFinite(speed) || speed <= 0) errors.push(`clip ${clipId} 的 speed 非法：${raw.speed}`);
       if (!SUPPORTED_FIT.has(fit)) errors.push(`clip ${clipId} 的 fit 非法：${fit}`);
+      // 转场：本段**入场**时的 xfade（与前一段重叠）
+      let transition = null;
+      if (raw.transition) {
+        const type = String(raw.transition.type ?? "fade");
+        if (!XFADE_TRANSITIONS.has(type)) {
+          errors.push(`clip ${clipId} 的转场类型不支持：${type}`);
+        } else {
+          transition = { type, durationMs: Math.round(sec(raw.transition.duration, 0.5) * 1000) };
+          if (transition.durationMs <= 0) errors.push(`clip ${clipId} 的转场时长必须 > 0`);
+        }
+      }
       const usedSpeed = Number.isFinite(speed) && speed > 0 ? speed : 1;
       const entry = {
         clipId,
@@ -184,6 +245,8 @@ export function compileTimeline(timeline, options = {}) {
         durMs: explicitDurationMs ?? Math.round((outMs - inMs) / usedSpeed),
         speed: usedSpeed,
         zoom: raw.zoom ? normalizeZoom(raw.zoom, info.video) : null,
+        transition,
+        explicitAtMs: raw.at === undefined ? null : Math.round(sec(raw.at, 0) * 1000),
         fit,
         source: { width: info.video.width, height: info.video.height, fps: info.video.fps, durationMs: info.durationMs },
       };
@@ -202,6 +265,10 @@ export function compileTimeline(timeline, options = {}) {
           x: raw.x ?? null,
           y: raw.y ?? null,
           width: raw.width ?? null,
+          // 给了 height 就按"精确框 + cover 裁切"放（分屏网格要方正的格子）
+          height: raw.height ?? null,
+          // opacity < 1：半透明叠影（双重曝光就是两段各半透明压在一起）
+          opacity: raw.opacity ?? 1,
         });
       }
       // 视频自带的音轨：默认保留（mute: true 则不混入）；变速段的原声在渲染期用 atempo 跟着变速
@@ -258,6 +325,25 @@ export function compileTimeline(timeline, options = {}) {
     }
   }
 
+  // 转场（xfade）会让相邻两段重叠：落点必须重算，否则后面的字幕/标题卡会整体错位。
+  // 一旦用了转场，主轨就按顺序装配（显式 at 会被重算覆盖，差异会告警）。
+  if (videoSegments.some((s) => s.transition)) {
+    for (let i = 0; i < videoSegments.length; i += 1) {
+      const seg = videoSegments[i];
+      if (i === 0) continue;
+      const prev = videoSegments[i - 1];
+      const x = seg.transition ? seg.transition.durationMs : 0;
+      if (x >= seg.durMs || x >= prev.durMs) {
+        errors.push(`clip ${seg.clipId} 的转场 ${x}ms 不小于相邻片段时长（前 ${prev.durMs}ms / 本 ${seg.durMs}ms）`);
+      }
+      const cursor = prev.atMs + prev.durMs - x;
+      if (seg.explicitAtMs !== null && Math.abs(seg.explicitAtMs - cursor) > 1) {
+        warnings.push(`clip ${seg.clipId} 的 at=${seg.explicitAtMs}ms 被转场时间轴重算为 ${cursor}ms`);
+      }
+      seg.atMs = cursor;
+    }
+  }
+
   const videoEndMs = videoSegments.length
     ? Math.max(...videoSegments.map((s) => s.atMs + s.durMs))
     : 0;
@@ -265,10 +351,11 @@ export function compileTimeline(timeline, options = {}) {
   const audioEndMs = audioClips.length ? Math.max(...audioClips.map((a) => a.atMs + a.durMs)) : 0;
   const subtitleEndMs = subtitles.length ? Math.max(...subtitles.map((s) => s.atMs + s.durationMs)) : 0;
   const titleEndMs = titles.length ? Math.max(...titles.map((t) => t.atMs + t.durationMs)) : 0;
+  const drawEndMs = draws.length ? Math.max(...draws.map((d) => d.atMs + d.durationMs)) : 0;
   // 片长由**画面**决定（视频轨/叠加/字幕），音频不算——铺底 BGM 往往是整首歌，
   // 让它决定片长会把成片拉到几分钟。超出片长的音频由渲染期 `-t` 裁掉。
   const explicitDurationMs = timeline.duration === undefined ? 0 : Math.round(sec(timeline.duration, 0) * 1000);
-  const durationMs = Math.max(videoEndMs, overlayEndMs, subtitleEndMs, titleEndMs, explicitDurationMs);
+  const durationMs = Math.max(videoEndMs, overlayEndMs, subtitleEndMs, titleEndMs, drawEndMs, explicitDurationMs);
   if (videoEndMs === 0 && audioEndMs > 0) {
     warnings.push("没有视频片段，片长按音频算（纯音频时间线）");
   } else if (audioEndMs > 0 && durationMs > videoEndMs + 200) {
@@ -296,11 +383,20 @@ export function compileTimeline(timeline, options = {}) {
       outAtMs: timeline.fadeOut === undefined ? 0 : Math.round(sec(timeline.fadeOut?.at, 0) * 1000),
       outDurMs: timeline.fadeOut === undefined ? 0 : Math.round(sec(timeline.fadeOut?.duration, 0) * 1000),
     },
-    videoSegments: videoSegments.map(({ source, ...rest }) => ({ ...rest, sourceSummary: `${source.width}x${source.height}@${source.fps}` })),
+    // 调色 + 画面包装（暗角/颗粒/泛光）：整片统一，不逐段做，避免段间跳色
+    grade: gradeName,
+    gradeFilter: GRADE_PRESETS[gradeName] ?? "",
+    finish: {
+      vignette: timeline.finish?.vignette ?? 0,
+      grain: timeline.finish?.grain ?? 0,
+      bloom: timeline.finish?.bloom ?? 0,
+    },
+    videoSegments: videoSegments.map(({ source, explicitAtMs, ...rest }) => ({ ...rest, sourceSummary: `${source.width}x${source.height}@${source.fps}` })),
     overlays,
     audio: audioClips,
     subtitles,
     titles,
+    draws,
     warnings,
   };
   return { plan, errors, warnings };
