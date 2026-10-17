@@ -312,6 +312,7 @@ export function MonitorBall({
     async (text: string) => {
       try {
         let taskId = "";
+        let firstTraceId: ReturnType<typeof generateTraceId> | null = null;
         try {
           taskId = localStorage.getItem(TASK_KEY) ?? "";
         } catch {
@@ -322,8 +323,11 @@ export function MonitorBall({
             workspacePath,
             ...(workspaceIdentity ? { workspaceIdentity } : {}),
             ...(monitorModel ? { modelSelection: parseModelPickerValue(monitorModel) } : {}),
+            // 无界面建会话：空 session 在首条输入 admission 内再持久化，避免留下空任务。
+            deferPersistenceUntilFirstPrompt: true,
           });
           taskId = created.taskId;
+          firstTraceId = created.traceId;
           try {
             localStorage.setItem(TASK_KEY, taskId);
           } catch {
@@ -350,7 +354,7 @@ export function MonitorBall({
             : "- （当前没有会话）";
         await zcodeTaskService.sendPrompt({
           taskId,
-          traceId: generateTraceId(taskId),
+          traceId: firstTraceId ?? generateTraceId(taskId),
           clientId: "monitor",
           clientLabel: "monitor (chat)",
           content: [
