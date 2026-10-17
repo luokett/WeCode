@@ -17,6 +17,8 @@ interface MonitorStateView {
   suggestions: MonitorSuggestionView[];
   overview: { total: number; running: number; waiting: number; interrupted: number; failed: number };
   auto: boolean;
+  models: { value: string; label: string }[];
+  model: string;
   log: { at: number; text: string; tone: "auto" | "error" }[];
 }
 
@@ -38,6 +40,8 @@ let state: MonitorStateView = {
   suggestions: [],
   overview: { total: 0, running: 0, waiting: 0, interrupted: 0, failed: 0 },
   auto: false,
+  models: [],
+  model: "",
   log: [],
 };
 let expanded = false;
@@ -58,6 +62,10 @@ root.innerHTML = `
         <button class="chip" id="autoBtn" type="button"></button>
         <button class="close" id="closeBtn" type="button" aria-label="收起">×</button>
       </div>
+      <div class="modelbar">
+        <label for="modelSel">小w 的模型</label>
+        <select id="modelSel"></select>
+      </div>
       <div class="body" id="body"></div>
       <div class="foot">只碰"中断/出错且无人等待"的会话 · 拖动小球可移位</div>
     </div>
@@ -71,6 +79,7 @@ const badge = document.getElementById("badge")!;
 const ov = document.getElementById("ov")!;
 const body = document.getElementById("body")!;
 const autoBtn = document.getElementById("autoBtn") as HTMLButtonElement;
+const modelSel = document.getElementById("modelSel") as HTMLSelectElement;
 
 function render(): void {
   const count = state.suggestions.length;
@@ -78,6 +87,15 @@ function render(): void {
   ov.textContent = `会话 ${o.total} · 运行 ${o.running} · 等用户 ${o.waiting} · 中断 ${o.interrupted} · 出错 ${o.failed}`;
   autoBtn.textContent = state.auto ? "自动督促：开" : "自动督促：关";
   autoBtn.className = `chip${state.auto ? " on" : ""}`;
+  const options = [`<option value="">跟随当前会话</option>`]
+    .concat(
+      state.models.map(
+        (item) => `<option value="${escapeHtml(item.value)}">${escapeHtml(item.label)}</option>`,
+      ),
+    )
+    .join("");
+  if (modelSel.innerHTML !== options) modelSel.innerHTML = options;
+  modelSel.value = state.model;
   ball.className = `ball${count > 0 ? " warn" : ""}`;
   badge.style.display = count > 0 ? "flex" : "none";
   badge.textContent = count > 9 ? "9+" : String(count);
@@ -131,6 +149,11 @@ body.addEventListener("click", (event) => {
 autoBtn.addEventListener("click", (event) => {
   event.stopPropagation();
   api?.action({ type: "toggle-auto" });
+});
+
+modelSel.addEventListener("click", (event) => event.stopPropagation());
+modelSel.addEventListener("change", () => {
+  api?.action({ type: "set-model", value: modelSel.value });
 });
 
 document.getElementById("closeBtn")!.addEventListener("click", (event) => {

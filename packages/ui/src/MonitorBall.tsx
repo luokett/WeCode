@@ -27,7 +27,7 @@ import { getTaskListRowActivity } from "@/v4/taskListRowActivity.js";
 
 interface MonitorBallWindowBridge {
   pushState(state: unknown): void;
-  onAction(callback: (action: { type?: string; sessionId?: string }) => void): () => void;
+  onAction(callback: (action: { type?: string; sessionId?: string; value?: string }) => void): () => void;
 }
 function monitorBallBridge(): MonitorBallWindowBridge | undefined {
   return (window as unknown as { monitorBall?: MonitorBallWindowBridge }).monitorBall;
@@ -285,14 +285,20 @@ export function MonitorBall({
       })),
       overview,
       auto,
+      models: modelOptions,
+      model: monitorModel,
       log,
     });
-  }, [auto, desktopBall, log, overview, suggestions]);
+  }, [auto, desktopBall, log, modelOptions, monitorModel, overview, suggestions]);
   useEffect(() => {
     if (!desktopBall) return;
     return desktopBall.onAction((action) => {
       if (action.type === "toggle-auto") {
         toggleAuto();
+        return;
+      }
+      if (action.type === "set-model" && typeof action.value === "string") {
+        chooseMonitorModel(action.value);
         return;
       }
       const target = suggestions.find((suggestion) => suggestion.sessionId === action.sessionId);
@@ -301,7 +307,7 @@ export function MonitorBall({
       else if (action.type === "dismiss") dismiss(target);
       else if (action.type === "open") onOpenSession?.(target.sessionId);
     });
-  }, [desktopBall, dismiss, manualNudge, onOpenSession, suggestions, toggleAuto]);
+  }, [chooseMonitorModel, desktopBall, dismiss, manualNudge, onOpenSession, suggestions, toggleAuto]);
 
   useEffect(() => {
     if (!auto || !windowControllerService) return;

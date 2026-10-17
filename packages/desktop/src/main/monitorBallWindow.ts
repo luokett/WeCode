@@ -114,6 +114,8 @@ export function createMonitorBallWindow(
     // 否则面板会被屏幕边缘裁掉。
     const pos = clampToWorkArea(bounds.x, bounds.y, size.width, size.height);
     win.setBounds({ x: pos.x, y: pos.y, width: size.width, height: size.height });
+    // 展开后允许激活：面板里的原生 <select> 下拉需要窗口可聚焦；收起后恢复“不抢焦点”。
+    win.setFocusable(expanded);
   };
 
   ipcMain.on(CHANNELS.ready, () => {
