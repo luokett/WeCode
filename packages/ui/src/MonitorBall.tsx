@@ -63,6 +63,18 @@ function describeAge(at: number): string {
   return `${Math.floor(diff / 86_400_000)} 天前`;
 }
 
+function parseMonitorModelSelection(
+  value: string,
+): ReturnType<typeof parseModelPickerValue> | undefined {
+  if (value.length === 0) return undefined;
+  try {
+    return parseModelPickerValue(value);
+  } catch {
+    // 旧格式/已被删除的模型：按“跟随当前会话”处理，不阻断提问。
+    return undefined;
+  }
+}
+
 function readStoredPosition(): { x: number; y: number } | null {
   try {
     const raw = localStorage.getItem(POS_KEY);
@@ -166,14 +178,16 @@ export function MonitorBall({
     if (modelRead.state.status !== "ready") return [];
     return modelRead.state.view.providers.flatMap((provider) =>
       provider.models.map((model) => ({
-        value: `${provider.providerId}|${model.modelId}`,
+        value: `${provider.providerId}/${model.modelId}`,
         label: `${provider.providerName ?? provider.providerId} / ${model.modelId}`,
       })),
     );
   }, [modelRead.state]);
   const [monitorModel, setMonitorModel] = useState<string>(() => {
     try {
-      return localStorage.getItem(MODEL_KEY) ?? "";
+      const stored = localStorage.getItem(MODEL_KEY) ?? "";
+      // 旧版用 "provider|model" 存值，创建会话的解析器只认 "provider/model"；读时迁移。
+      return stored.includes("|") ? stored.replace("|", "/") : stored;
     } catch {
       return "";
     }
@@ -319,10 +333,11 @@ export function MonitorBall({
           taskId = "";
         }
         if (taskId.length === 0 || !tasks.some((task) => task.taskId === taskId)) {
+          const modelSelection = parseMonitorModelSelection(monitorModel);
           const created = await zcodeTaskService.createTask({
             workspacePath,
             ...(workspaceIdentity ? { workspaceIdentity } : {}),
-            ...(monitorModel ? { modelSelection: parseModelPickerValue(monitorModel) } : {}),
+            ...(modelSelection ? { modelSelection } : {}),
             // 无界面建会话：空 session 在首条输入 admission 内再持久化，避免留下空任务。
             deferPersistenceUntilFirstPrompt: true,
           });
