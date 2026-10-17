@@ -55,6 +55,9 @@ export function createMonitorBallWindow(
     // 显式声明全透明背景：缺省值在部分 Windows/显卡组合下会被当成不透明黑底。
     backgroundColor: "#00000000",
     hasShadow: false,
+    // 关掉 DWM 圆角和系统窗口动画：透明窗口移动/缩放时，这两项最容易留下拖影帧。
+    roundedCorners: false,
+    thickFrame: false,
     resizable: false,
     movable: false,
     minimizable: false,
