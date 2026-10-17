@@ -125,6 +125,7 @@ export function createContextBuilderFromSnapshot(
       agentPrompt: this.config.subagentContext.agentPrompt,
       currentDate: snapshot.currentDate,
       envInfo,
+      fullWorker: this.config.subagentContext.fullWorker === true,
       model: options.model,
       skillMetadataBudget: this.config.skillMetadataBudget,
       skills: this.skillLoadOutcome,

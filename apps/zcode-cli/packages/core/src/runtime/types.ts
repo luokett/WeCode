@@ -242,6 +242,13 @@ export interface AgentRuntimeConfig {
   subagentContext?: {
     agentPrompt: string;
     userInstructions?: ResolvedUserInstructions;
+    /**
+     * 子智能体是"完整工位"（general-purpose / 自定义 profile）还是"只读探查"（Explore）。
+     * 完整工位要拿到与主会话一致的行为纪律段（Dynamic Behavior：不可逆操作先确认、
+     * 如实报告结果），否则它改文件、跑命令时没有那套护栏——这是"子智能体像残缺版"
+     * 的主要来源之一。Explore 不补：它不写文件、不对外动作，那段对它无意义还占上下文。
+     */
+    fullWorker?: boolean;
   };
   language?: string;
   outputStyle?: OutputStylePromptConfig;

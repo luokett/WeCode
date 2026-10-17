@@ -31,6 +31,7 @@ import { createTestAgentRuntime } from "./test-agent-runtime.js";
 import { toMcpToolName } from "../src/mcp/index.js";
 import { PermissionService } from "../src/permission/index.js";
 import { createExploreSubagentPort } from "../src/subagent/runner.js";
+import { buildGitSystemContextSection } from "../src/context/index.js";
 import { createTestSessionEventStore } from "./test-event-store.js";
 import {
   createTestModelFactory,
@@ -89,10 +90,25 @@ OS Version: Darwin 24.3.0
 </env>
 You are powered by the model named anthropic/claude-haiku-4-5-20251001-cc.`;
 
+// 运行时与下面期望共用的 envInfo（提出来避免两处漂移）
+const EXPLORE_TEST_ENV_INFO = {
+  cwd: "/Users/dev/Desktop/Z/z-code/apps/zcode-cli",
+  platform: "darwin" as const,
+  shell: "zsh",
+  osVersion: "Darwin 24.3.0",
+  nodeVersion: "24.14.0",
+  isGitRepository: true,
+};
+
 const exploreSystemMessages = [
   "You are WeCode, an interactive coding agent",
   // 正文已合并为一段；保留原 prompt、Notes、环境及换行顺序的逐字校验。
-  `\n${exploreAgentPrompt}\n\n${subagentCommonNotes}\n\n${subagentEnvironmentContext}`,
+  // 尾部可能跟 git 上下文段（分支/脏状态）：探查型也有，避免把未提交改动当成代码本身。
+  `\n${exploreAgentPrompt}\n\n${subagentCommonNotes}\n\n${subagentEnvironmentContext}` +
+    (() => {
+      const gitSection = buildGitSystemContextSection(EXPLORE_TEST_ENV_INFO);
+      return gitSection ? `\n\n${gitSection.content.trimEnd()}` : "";
+    })(),
 ];
 
 async function waitForCondition(check: () => boolean, timeoutMs = 1_000): Promise<void> {
@@ -375,14 +391,7 @@ describe("Explore subagent", () => {
             test: "vitest",
           },
         },
-        envInfo: {
-          cwd: "/Users/dev/Desktop/Z/z-code/apps/zcode-cli",
-          platform: "darwin",
-          shell: "zsh",
-          osVersion: "Darwin 24.3.0",
-          nodeVersion: "24.14.0",
-          isGitRepository: true,
-        },
+        envInfo: EXPLORE_TEST_ENV_INFO,
       },
       {
         eventStore,

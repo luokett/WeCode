@@ -2,12 +2,14 @@ import type { Model, ModelInputMessage } from "@zcode/contracts";
 import { ContextBuilder } from "../context/builder.js";
 import {
   buildContextMetaUserBody,
+  buildGitSystemContextSection,
   buildSkillsMetaUserBody,
   type ContextBuilderConfig,
   type ContextBuildResult,
   type ContextSection,
   type EnvInfo,
 } from "../context/index.js";
+import { buildDynamicBehaviorSection } from "../context/dynamic-sections.js";
 import { buildCliPrefixSection } from "../context/sections/cli-prefix.js";
 import { buildCurrentDateSection } from "../context/sections/current-date.js";
 import { buildRequestUserContextSection } from "../context/sections/request-user-context.js";
@@ -19,6 +21,11 @@ export interface SubagentContextBuilderConfig {
   agentPrompt: string;
   currentDate?: string;
   envInfo: EnvInfo;
+  /**
+   * 完整工位：补上与主会话一致的 Dynamic Behavior（不可逆操作先确认、如实报告结果）
+   * 与 git 上下文。Explore 这类只读探查不开——它不写文件、不对外动作，只需要 git 上下文。
+   */
+  fullWorker?: boolean;
   model?: Model;
   skillMetadataBudget?: number;
   skills?: ContextBuilderConfig["skills"];
@@ -132,6 +139,24 @@ function buildSubagentContextSections(config: SubagentContextBuilderConfig): Con
       // ZCode by design：后续 Subagent system block 统一自带双换行左边界。
       content: `\n\n${buildSubagentCommonNotes()}`,
     }),
+  );
+
+  // 完整工位补上与主会话一致的行为纪律（不可逆操作先确认、如实报告结果等）。
+  // 位置对齐主会话的段序：身份/prompt → 行为纪律 → 环境。
+  if (config.fullWorker === true) {
+    const dynamicBehavior = buildDynamicBehaviorSection();
+    sections.push(
+      createSubagentSection({
+        name: "Dynamic Behavior",
+        source: "dynamic_behavior",
+        cacheHint: "stable",
+        // trimEnd：子块约定是"最后一段不带尾换行"，不能因为新增段改变收尾格式
+        content: `\n\n${dynamicBehavior.content.trimEnd()}`,
+      }),
+    );
+  }
+
+  sections.push(
     createSubagentSection({
       name: "Subagent Environment",
       source: "subagent_environment",
@@ -143,6 +168,20 @@ function buildSubagentContextSections(config: SubagentContextBuilderConfig): Con
       })}`,
     }),
   );
+
+  // git 上下文（分支/状态）：探查型也需要——一个只读子智能体若不知道仓库处于脏状态，
+  // 会把未提交的改动当成代码本身，得出误导结论。非 git 仓库时该段自行返回 null。
+  const gitSystemContextSection = buildGitSystemContextSection(config.envInfo);
+  if (gitSystemContextSection) {
+    sections.push(
+      createSubagentSection({
+        name: "System Context",
+        source: "system_context",
+        cacheHint: "dynamic",
+        content: `\n\n${gitSystemContextSection.content.trimEnd()}`,
+      }),
+    );
+  }
 
   const requestUserContextSection = buildRequestUserContextSection({
     userInstructions: config.userInstructions,

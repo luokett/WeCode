@@ -689,4 +689,35 @@ describe("subagent provider-visible prompt assembly", () => {
       expect(allMessageText(request)).not.toContain("# WeCode Desktop Context");
     }
   });
+
+  it("完整工位的子智能体拿到行为纪律段，只读探查不拿；两者都拿 git 上下文", () => {
+    const gitEnvInfo = {
+      cwd: "/repo",
+      isGitRepository: true,
+      nodeVersion: "24.14.0",
+      osVersion: "Darwin 24.3.0",
+      platform: "darwin" as const,
+      shell: "zsh",
+    };
+    const sourcesOf = (fullWorker: boolean) =>
+      createSubagentContextBuilder({
+        agentPrompt: "Work on the task.",
+        envInfo: gitEnvInfo,
+        fullWorker,
+      })
+        .build()
+        .sections.map((section) => section.source);
+
+    const worker = sourcesOf(true);
+    // 主会话那套"不可逆操作先确认、如实报告结果"的纪律：改文件、跑命令的完整工位必须有，
+    // 否则子智能体就是"没有护栏的残缺版"（这正是要修的问题）。
+    expect(worker).toContain("dynamic_behavior");
+    expect(worker).toContain("system_context");
+
+    const explore = sourcesOf(false);
+    // 只读探查不拿行为纪律（它不写文件、不对外动作，补上只是白占上下文）
+    expect(explore).not.toContain("dynamic_behavior");
+    // 但 git 上下文要有：不知道仓库处于脏状态，就会把未提交的改动当成代码本身
+    expect(explore).toContain("system_context");
+  });
 });

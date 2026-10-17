@@ -295,6 +295,8 @@ export function createDefaultSubagentPort(
           currentDate: this.contextSourceSnapshot?.currentDate ?? this.config.currentDate,
           subagentContext: {
             agentPrompt: agentPrompt ?? "",
+            // 完整工位（非 Explore）补上主会话的行为纪律段，见 runtime/types.ts 的注释
+            fullWorker: !builtInExplore,
             ...(agentsMdInstructions ? { userInstructions: agentsMdInstructions } : {}),
           },
           agentName: `zcode-${request.agentType}`,
