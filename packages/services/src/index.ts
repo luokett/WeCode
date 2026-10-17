@@ -256,6 +256,19 @@ export {
   type ClientScenesResponse,
 } from "./client-scenes/clientScenes.js";
 export { isValidCronExpr } from "./session/automationCronValidation.js";
+// 监控（monitor）判定规则：纯函数 + 账本，浏览器侧可直接复用（渲染层用它出"建议"面板）。
+export {
+  SessionNoticeLedger,
+  describeMonitorNotice,
+  evaluateMonitorSession,
+} from "./session/monitorPolicy.js";
+export type {
+  MonitorDecision,
+  MonitorNoticeReason,
+  MonitorPolicyConfig,
+  MonitorSessionFacts,
+  MonitorSkipCode,
+} from "./session/monitorPolicy.js";
 // 闲时任务管理服务（与 automation 服务面独立）；接口/描述符 browser-safe。
 export { IOffPeakTaskService } from "./session/offPeakTask.js";
 export type { OffPeakUpdateTaskParams } from "./session/offPeakTask.js";
