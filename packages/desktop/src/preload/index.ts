@@ -271,6 +271,10 @@ contextBridge.exposeInMainWorld("monitorBall", {
   action: (action: unknown) => ipcRenderer.send("monitor-ball:action", action),
   dragStart: () => ipcRenderer.send("monitor-ball:drag-start"),
   dragEnd: () => ipcRenderer.send("monitor-ball:drag-end"),
+  resizeStart: () => ipcRenderer.send("monitor-ball:resize-start"),
+  resizeEnd: () => ipcRenderer.send("monitor-ball:resize-end"),
+  getDockMode: () => ipcRenderer.invoke("monitor-ball:get-dock") as Promise<"desktop" | "app">,
+  setDockMode: (mode: "desktop" | "app") => ipcRenderer.send("monitor-ball:dock", mode),
   setExpanded: (expanded: boolean) => ipcRenderer.send("monitor-ball:expand", expanded),
   pushState: (state: unknown) => ipcRenderer.send("monitor-ball:push-state", state),
   onAction: (callback: (action: unknown) => void) => {

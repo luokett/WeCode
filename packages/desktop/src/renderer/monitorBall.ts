@@ -44,6 +44,10 @@ declare global {
       action(action: Record<string, unknown>): void;
       dragStart(): void;
       dragEnd(): void;
+      resizeStart(): void;
+      resizeEnd(): void;
+      getDockMode(): Promise<"desktop" | "app">;
+      setDockMode(mode: "desktop" | "app"): void;
       setExpanded(expanded: boolean): void;
     };
   }
@@ -62,6 +66,7 @@ let state: MonitorStateView = {
   log: [],
 };
 let expanded = false;
+let dockMode: "desktop" | "app" = "desktop";
 let dragging = false;
 let moved = false;
 let startScreenX = 0;
@@ -75,6 +80,7 @@ root.innerHTML = `
         <button class="auto" id="autoBtn" type="button" role="switch" aria-checked="false">
           <span class="auto-dot"></span><span id="autoLabel">自动督促</span>
         </button>
+        <button class="dock-btn" id="dockBtn" type="button">停靠应用</button>
         <button class="close" id="closeBtn" type="button" aria-label="收起面板">×</button>
       </div>
       <div class="status" id="status"></div>
@@ -105,19 +111,31 @@ root.innerHTML = `
     <button class="ball" id="ball" type="button" aria-label="小w 全局监控">
       <span class="dot" id="dot"></span>
       <span class="label">小w</span>
-      <span class="badge" id="badge" style="display: none"></span>
+      <span class="cap-status" id="capStatus"></span>
+      <span class="cap-mark" aria-hidden="true">
+        <svg viewBox="0 0 244 54" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M6 4 L15 44 L24 22 L33 44 L42 4" fill="none" stroke="currentColor" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" />
+          <path d="M64 10 H95 V52 H64 Z M73 19 H86 V27 H73 Z M73 36 H95 V45 H73 Z" fill="currentColor" fill-rule="evenodd" />
+          <path d="M131 20 L131 0 L100 0 L100 52 L131 52 L131 32 L122 32 L122 43 L109 43 L109 9 L122 9 L122 20 Z" fill="currentColor" fill-rule="evenodd" />
+          <path d="M136 10 H168 V52 H136 Z M145 19 H159 V43 H145 Z" fill="currentColor" fill-rule="evenodd" />
+          <path d="M173 10 H198 V52 H173 Z M182 19 H194 V43 H182 Z M198 0 H207 V52 H198 Z" fill="currentColor" fill-rule="evenodd" />
+          <path d="M212 10 H243 V52 H212 Z M221 19 H234 V27 H221 Z M221 36 H243 V45 H221 Z" fill="currentColor" fill-rule="evenodd" />
+        </svg>
+      </span>
       <span class="chev" aria-hidden="true">
         <svg width="8" height="5" viewBox="0 0 8 5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l3 3 3-3"/></svg>
       </span>
     </button>
+    <span class="resize-handle" id="resizeHandle" aria-hidden="true"></span>
   </div>
 `;
 
 const shell = document.getElementById("shell")!;
 const panel = document.getElementById("panel")!;
 const ball = document.getElementById("ball")!;
-const badge = document.getElementById("badge")!;
 const dot = document.getElementById("dot")!;
+const capStatus = document.getElementById("capStatus")!;
+const resizeHandle = document.getElementById("resizeHandle")!;
 const status = document.getElementById("status")!;
 const suggestionsEl = document.getElementById("suggestions")!;
 const sectionCount = document.getElementById("sectionCount")!;
@@ -127,6 +145,7 @@ const logEl = document.getElementById("log")!;
 const autoBtn = document.getElementById("autoBtn") as HTMLButtonElement;
 const autoLabel = document.getElementById("autoLabel")!;
 const modelSel = document.getElementById("modelSel") as HTMLSelectElement;
+const dockBtn = document.getElementById("dockBtn") as HTMLButtonElement;
 const archivedToggle = document.getElementById("archivedToggle") as HTMLButtonElement;
 const archivedCount = document.getElementById("archivedCount")!;
 const archivedList = document.getElementById("archivedList")!;
@@ -184,8 +203,16 @@ function render(): void {
   if (modelSel.innerHTML !== options) modelSel.innerHTML = options;
   modelSel.value = state.model;
 
-  badge.style.display = count > 0 ? "flex" : "none";
-  badge.textContent = count > 9 ? "9+" : String(count);
+  capStatus.textContent =
+    count > 0
+      ? `${count} 个待处理`
+      : o.failed > 0
+        ? `${o.failed} 个出错`
+        : o.running > 0
+          ? `${o.running} 个运行中`
+          : o.total > 0
+            ? "全部正常"
+            : "等待会话";
   shell.classList.toggle("alert", count > 0);
   dot.className = `dot${o.failed > 0 ? " bad" : count > 0 ? " warn" : ""}`;
 
@@ -337,9 +364,15 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && expanded) setExpanded(false);
 });
 
-// 拖动小球：位移由主进程按屏幕光标计算；这里只负责起止和点击判定。
+// 拖动胶囊：位移由主进程按屏幕光标计算；这里只负责起止和点击判定。
 ball.addEventListener("pointerdown", (event) => {
   if (event.button !== 0) return;
+  // 停靠模式下胶囊钉在主窗口上，不允许拖走；点击仍正常展开/收起。
+  if (dockMode !== "desktop") {
+    dragging = false;
+    moved = false;
+    return;
+  }
   dragging = true;
   moved = false;
   // 用 screenX/screenY 判定点击阈值：窗口跟着光标移动时 clientX 会回到原值，
@@ -367,6 +400,44 @@ ball.addEventListener("pointercancel", () => {
   shell.classList.remove("dragging");
   api?.dragEnd();
 });
+
+// 右缘拖宽：位移由主进程轮询光标，窗口左边缘固定。
+let resizing = false;
+resizeHandle.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  resizing = true;
+  resizeHandle.setPointerCapture(event.pointerId);
+  api?.resizeStart();
+});
+const endResize = (event?: PointerEvent): void => {
+  if (!resizing) return;
+  resizing = false;
+  if (event) resizeHandle.releasePointerCapture?.(event.pointerId);
+  api?.resizeEnd();
+};
+resizeHandle.addEventListener("pointerup", (event) => endResize(event));
+resizeHandle.addEventListener("pointercancel", () => endResize());
+
+// 停靠/悬浮切换：停靠时窗口成为主窗口的子窗口，钉在 app 顶部。
+function updateDockButton(): void {
+  dockBtn.textContent = dockMode === "app" ? "悬浮桌面" : "停靠应用";
+}
+dockBtn.addEventListener("click", (event) => {
+  event.stopPropagation();
+  dockMode = dockMode === "app" ? "desktop" : "app";
+  api?.setDockMode(dockMode);
+  updateDockButton();
+  if (dockMode === "app" && expanded) setExpanded(false);
+});
+void api
+  ?.getDockMode()
+  .then((mode) => {
+    dockMode = mode === "app" ? "app" : "desktop";
+    updateDockButton();
+  })
+  .catch(() => undefined);
 
 api?.onState((next) => {
   state = next;

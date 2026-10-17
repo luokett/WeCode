@@ -2575,6 +2575,7 @@ app.whenReady().then(async () => {
       : {}),
     isPackaged: app.isPackaged,
     workArea: screen.getPrimaryDisplay().workArea,
+    getPrimaryWindow: () => getApplicationWindowsExcludingCuaIndicator()[0] ?? null,
     forwardAction: (action) => {
       for (const candidate of ElectronBrowserWindow.getAllWindows()) {
         if (candidate.isDestroyed()) continue;

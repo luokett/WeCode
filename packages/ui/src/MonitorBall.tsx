@@ -12,6 +12,7 @@ import { toast } from "@/components/ui/toast.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useMonitorSuggestions } from "@/hooks/useMonitorSuggestions.js";
 import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
+import { useSettings } from "@/hooks/useSettingService.js";
 import { buildRegistryModelSelectGroups } from "@/lib/modelSelectionGroups.js";
 import { buildAutoNudgePrompt, type MonitorSuggestion } from "@/lib/monitorSuggestions.js";
 import {
@@ -51,6 +52,7 @@ const MODEL_KEY = "wecode.monitor.model";
 const MODEL_VERSION_KEY = "wecode.monitor.modelVersion";
 const MODEL_VERSION = "2";
 const TASK_KEY = "wecode.monitor.taskId";
+const TASK_WORKSPACE_KEY = "wecode.monitor.taskWorkspace";
 const TASK_IDS_KEY = "wecode.monitor.taskIds";
 const AUTO_MAX_PER_HOUR = 2;
 const AUTO_MIN_GAP_MS = 10 * 60_000;
@@ -117,7 +119,7 @@ export function MonitorBall({
   tasks: readonly ZCodeTaskMeta[];
   workspacePath: string;
   workspaceIdentity?: string;
-  onOpenSession?: (taskId: string) => void;
+  onOpenSession?: (taskId: string, targetWorkspacePath?: string) => void;
 }) {
   const {
     windowControllerService,
@@ -125,6 +127,21 @@ export function MonitorBall({
     providerSettingsService,
     zgateService,
   } = useBaseWorkspaceServices();
+  const { settings: appSettings } = useSettings();
+  // 小w 的对话固定放在应用自有的 xiaow 工作区（侧栏里是独立项目）。
+  // 识别默认工作区 .../.wecode/workspace/<name>，取同级 xiaow；识别不到就用当前工作区。
+  const xiaowWorkspacePath = useMemo(() => {
+    const candidates = [
+      ...(appSettings?.lastWorkspaceSession ?? []).map((entry) => entry.workspacePath),
+      workspacePath,
+    ].filter((value): value is string => typeof value === "string");
+    const base = candidates.find((value) =>
+      /[\\/]\.wecode[\\/]workspace[\\/][^\\/]+$/i.test(value),
+    );
+    if (!base) return workspacePath;
+    const separator = base.includes("\\") ? "\\" : "/";
+    return `${base.slice(0, base.lastIndexOf(separator))}${separator}xiaow`;
+  }, [appSettings?.lastWorkspaceSession, workspacePath]);
   const policyConfig = useMemo(readDevPolicyConfig, []);
   // 小w 自己的对话不参与监控/催促，否则它会把自己当成待处理会话。
   // 旧会话可能已失效并重建，所以记录全部历史 id。
@@ -609,21 +626,39 @@ export function MonitorBall({
       const createSession = async (): Promise<{
         taskId: string;
         traceId: ReturnType<typeof generateTraceId>;
+        workspacePath: string;
       }> => {
-        const created = await zcodeTaskService.createTask({
-          workspacePath,
-          ...(workspaceIdentity ? { workspaceIdentity } : {}),
+        const payload = {
           ...(modelSelection ? { modelSelection } : {}),
           // 无界面建会话：空 session 在首条输入 admission 内再持久化，避免留下空任务。
           deferPersistenceUntilFirstPrompt: true,
-        });
+        };
+        // 小w 的对话固定落到独立项目（本地工作区，不带别的工作区 identity）；
+        // 目录/工作区尚未就绪时回落到当前工作区。
+        let createdAt = xiaowWorkspacePath;
+        let created;
+        try {
+          created = await zcodeTaskService.createTask({
+            workspacePath: xiaowWorkspacePath,
+            ...payload,
+          });
+        } catch (error) {
+          if (xiaowWorkspacePath === workspacePath) throw error;
+          createdAt = workspacePath;
+          created = await zcodeTaskService.createTask({
+            workspacePath,
+            ...(workspaceIdentity ? { workspaceIdentity } : {}),
+            ...payload,
+          });
+        }
         try {
           localStorage.setItem(TASK_KEY, created.taskId);
+          localStorage.setItem(TASK_WORKSPACE_KEY, createdAt);
         } catch {
           // 存不住最多下次重建。
         }
         rememberMonitorTask(created.taskId);
-        return { taskId: created.taskId, traceId: created.traceId };
+        return { taskId: created.taskId, traceId: created.traceId, workspacePath: createdAt };
       };
 
       const send = async (
@@ -642,16 +677,19 @@ export function MonitorBall({
 
       try {
         let taskId = "";
+        let openedWorkspacePath = xiaowWorkspacePath;
         try {
           taskId = localStorage.getItem(TASK_KEY) ?? "";
+          openedWorkspacePath = localStorage.getItem(TASK_WORKSPACE_KEY) ?? xiaowWorkspacePath;
         } catch {
           taskId = "";
         }
         let traceId: ReturnType<typeof generateTraceId> | undefined;
-        if (taskId.length === 0 || !tasks.some((task) => task.taskId === taskId)) {
+        if (taskId.length === 0) {
           const created = await createSession();
           taskId = created.taskId;
           traceId = created.traceId;
+          openedWorkspacePath = created.workspacePath;
         }
         try {
           await send(taskId, traceId ?? generateTraceId(taskId));
@@ -665,10 +703,11 @@ export function MonitorBall({
           }
           const created = await createSession();
           taskId = created.taskId;
+          openedWorkspacePath = created.workspacePath;
           await send(taskId, created.traceId);
         }
         appendLog({ at: Date.now(), text: `小w 对话：${text.slice(0, 40)}`, tone: "auto" });
-        onOpenSession?.(taskId);
+        onOpenSession?.(taskId, openedWorkspacePath);
       } catch (error) {
         toast(`小w 暂时无法回答：${String(error).slice(0, 100)}`);
         appendLog({ at: Date.now(), text: `小w 对话失败：${String(error).slice(0, 80)}`, tone: "error" });
@@ -682,9 +721,9 @@ export function MonitorBall({
       rememberMonitorTask,
       selectedModelSelection,
       sessionViews,
-      tasks,
       workspaceIdentity,
       workspacePath,
+      xiaowWorkspacePath,
       zcodeTaskService,
     ],
   );

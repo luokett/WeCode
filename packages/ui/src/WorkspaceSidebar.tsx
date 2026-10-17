@@ -1622,7 +1622,9 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                   tasks={monitorTasks}
                   workspacePath={workspacePath}
                   {...(workspaceIdentity ? { workspaceIdentity } : {})}
-                  onOpenSession={(taskId) => onSelectTask(workspacePath, taskId, workspaceIdentity)}
+                  onOpenSession={(taskId, targetWorkspacePath) =>
+                    onSelectTask(targetWorkspacePath ?? workspacePath, taskId, workspaceIdentity)
+                  }
                 />
                 {webRemoteControlWorkspaceSwitcher &&
                 (effectiveTaskViewMode === "workspace" ||
