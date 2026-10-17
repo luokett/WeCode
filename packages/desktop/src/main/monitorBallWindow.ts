@@ -39,6 +39,7 @@ function writeStoredPosition(x: number, y: number): void {
 // 收起态是贴顶胶囊（112×32），窗口四周留 10px 透明边给投影和悬停描边。
 // 展开时窗口向左右对称生长，胶囊保持屏幕位置不动，面板从胶囊下方展开。
 const CAPSULE = { width: 112, height: 32 };
+const CAPSULE_TOP = 8;
 const INSET = 10;
 const COLLAPSED = { width: CAPSULE.width + INSET * 2, height: CAPSULE.height + INSET * 2 };
 const EXPANDED = { width: 420, height: 600 };
@@ -133,6 +134,9 @@ export function createMonitorBallWindow(
 
   let expanded = false;
   let lastState: unknown = null;
+  /** 展开前胶囊的屏幕位置：靠近屏幕底部时展开会被夹上去，收起时要回到原位。 */
+  let expandAnchor: { capsuleX: number; capsuleY: number } | null = null;
+  let draggedWhileExpanded = false;
 
   /** 把窗口夹到落点所在显示器的工作区，避免拖出屏幕后抓不回来。 */
   const clampToWorkArea = (x: number, y: number, width: number, height: number) => {
@@ -190,6 +194,7 @@ export function createMonitorBallWindow(
     if (!dragOrigin.moved) {
       if (Math.hypot(cursor.x - dragOrigin.startX, cursor.y - dragOrigin.startY) < 4) return;
       dragOrigin.moved = true;
+      if (expanded) draggedWhileExpanded = true;
     }
     const bounds = win.getBounds();
     const next = clampToWorkArea(
@@ -203,16 +208,32 @@ export function createMonitorBallWindow(
 
   const setExpanded = (next: boolean): void => {
     if (win.isDestroyed() || expanded === next) return;
-    expanded = next;
     const bounds = win.getBounds();
+    if (next) {
+      // 记住胶囊当前屏幕位置；展开时窗口可能因贴底被夹上去，收起时按锚点还原。
+      expandAnchor = {
+        capsuleX: bounds.x + Math.round(bounds.width / 2),
+        capsuleY: bounds.y + CAPSULE_TOP,
+      };
+      draggedWhileExpanded = false;
+    }
+    expanded = next;
     const size = expanded ? EXPANDED : COLLAPSED;
     // 窗口向左右对称生长/收缩，胶囊在屏幕上的位置保持不变。
-    const targetX = bounds.x + (expanded ? -EXPAND_DELTA_X : EXPAND_DELTA_X);
+    const restoreAnchor = !expanded && !draggedWhileExpanded ? expandAnchor : null;
+    const targetX = restoreAnchor
+      ? restoreAnchor.capsuleX - Math.round(COLLAPSED.width / 2)
+      : bounds.x + (expanded ? -EXPAND_DELTA_X : EXPAND_DELTA_X);
+    const targetY = restoreAnchor ? restoreAnchor.capsuleY - CAPSULE_TOP : bounds.y;
     // 再把整个窗口夹回工作区：下方放不下就上移，左右放不下就平移，避免面板被裁掉。
-    const pos = clampToWorkArea(targetX, bounds.y, size.width, size.height);
+    const pos = clampToWorkArea(targetX, targetY, size.width, size.height);
     win.setBounds({ x: pos.x, y: pos.y, width: size.width, height: size.height });
     // 展开后允许激活：面板里的原生 <select> 下拉需要窗口可聚焦；收起后恢复“不抢焦点”。
     win.setFocusable(expanded);
+    if (!expanded) {
+      expandAnchor = null;
+      draggedWhileExpanded = false;
+    }
   };
 
   ipcMain.on(CHANNELS.ready, () => {
