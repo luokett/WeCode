@@ -101,12 +101,18 @@ export function syncWindowControlsOverlayForZoomLevel(
     // 只同步高度会让右上角按钮和标题栏垂直尺寸一致，但固定 136px 安全区会被页面 zoom 一起放大，
     // 导致左侧按钮组和右侧窗控越拉越远；缩小时如果高度还被基线钳住，窗控也会提前停止变化。
     // 这里同时同步 overlay.height，并把 renderer 的右侧安全区按 zoomFactor 反向补偿，让两侧布局继续同频缩放。
-    targetWindow.setTitleBarOverlay(
-      buildWindowsTitleBarOverlayForZoomLevel(
-        zoomLevel,
-        nativeTheme.shouldUseDarkColors ? "dark" : "light",
-      ),
-    );
+    try {
+      targetWindow.setTitleBarOverlay(
+        buildWindowsTitleBarOverlayForZoomLevel(
+          zoomLevel,
+          nativeTheme.shouldUseDarkColors ? "dark" : "light",
+        ),
+      );
+    } catch {
+      // 没有启用 titleBarOverlay 的窗口（小w 悬浮球这类 frameless 辅助窗口）没有原生窗控
+      // 可同步。这里是缩放 IPC 的公共路径，不能让"某个窗口没开 overlay"把主进程打崩。
+      return;
+    }
     targetWindow.webContents.send(
       PlatformChannels.WindowControlsOverlayChanged,
       resolveWindowsWindowControlsOverlayMetricsForZoomLevel(zoomLevel),
