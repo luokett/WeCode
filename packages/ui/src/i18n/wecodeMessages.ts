@@ -142,6 +142,13 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
   "settings.accountBilling.rechargeStatusPending": "待确认",
   "settings.accountBilling.rechargeStatusConfirmed": "已到账",
   "settings.accountBilling.rechargeStatusRejected": "已拒绝",
+  // 监控条（A 期：只提示，不代发）
+  "monitor.title": "监控 · {count} 个会话需要关注",
+  "monitor.open": "打开",
+  "monitor.copy": "复制催跑文案",
+  "monitor.dismiss": "忽略",
+  "monitor.copyDone": "催跑文案已复制，打开该会话粘贴发送即可",
+  "monitor.copyFailed": "复制失败，请手动选择文本",
 };
 
 /** 英文文案 */
@@ -282,6 +289,13 @@ export const WECODE_MESSAGES_EN_US: Record<string, string> = {
   "settings.accountBilling.rechargeStatusPending": "Pending",
   "settings.accountBilling.rechargeStatusConfirmed": "Credited",
   "settings.accountBilling.rechargeStatusRejected": "Rejected",
+  // Monitor strip (phase A: suggest only, never send on the user's behalf)
+  "monitor.title": "Monitor · {count} session(s) need attention",
+  "monitor.open": "Open",
+  "monitor.copy": "Copy nudge text",
+  "monitor.dismiss": "Dismiss",
+  "monitor.copyDone": "Nudge text copied — open the session and send it",
+  "monitor.copyFailed": "Copy failed, please select the text manually",
 };
 
 /** 按语言取自有文案 */

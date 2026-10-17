@@ -1,5 +1,4 @@
 import {
-  SessionNoticeLedger,
   describeMonitorNotice,
   evaluateMonitorSession,
   type MonitorPolicyConfig,
@@ -40,6 +39,8 @@ export interface MonitorSuggestion {
   workspaceIdentity?: string;
   reason: "interrupted" | "error";
   quietMs: number;
+  /** 判定时该会话的最后活动时间；UI 用它做"忽略"去重（活动变了要重新提醒） */
+  lastActivityAt?: number;
   /** 判定证据（会话/原因/静默多久），用于面板展示，便于主人核对 */
   evidence: string;
   /** 建议预填到该会话输入框的文案（由主人按下发送；A 期不代发） */
@@ -82,13 +83,14 @@ export function buildMonitorFacts(task: MonitorTaskLike): MonitorSessionFacts {
 
 /**
  * 对整张列表做一次判定，返回"值得提醒主人"的建议。
- * `ledger` 由调用方持有（冷却/限流）；这里只读不写——真正的"已提醒"由 UI 在用户处理时记录，
- * 避免"只是展示面板"就把冷却额度消耗掉。
+ *
+ * 注意：这里**不看提醒账本**——面板上的建议是"当前状态"，应当稳定显示直到主人忽略、
+ * 或该会话有了新活动。冷却/限流只约束"弹 toast / 发通知"的频率，由调用方（hook）处理；
+ * 否则建议会在冷却期忽隐忽现，反而更干扰。
  */
 export function evaluateMonitorSuggestions(input: {
   tasks: readonly MonitorTaskLike[];
   now: number;
-  ledger: SessionNoticeLedger;
   config?: MonitorPolicyConfig;
 }): { suggestions: MonitorSuggestion[]; considered: number } {
   const suggestions: MonitorSuggestion[] = [];
@@ -98,7 +100,6 @@ export function evaluateMonitorSuggestions(input: {
       facts,
       now: input.now,
       config: input.config,
-      recentNoticeAt: input.ledger.recent(facts.sessionId, input.now),
     });
     if (decision.action !== "notify") continue;
     suggestions.push({
@@ -108,6 +109,7 @@ export function evaluateMonitorSuggestions(input: {
       ...(task.workspaceIdentity ? { workspaceIdentity: task.workspaceIdentity } : {}),
       reason: decision.reason,
       quietMs: decision.quietMs,
+      ...(facts.lastActivityAt === undefined ? {} : { lastActivityAt: facts.lastActivityAt }),
       evidence: describeMonitorNotice(decision),
       nudgeText: buildNudgeText({ reason: decision.reason }),
     });

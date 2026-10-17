@@ -52,6 +52,7 @@ import {
   formatRemoteWorkspaceDisplayLabel,
 } from "@/lib/remoteWorkspaceHistory.js";
 import { TaskList } from "@/TaskList.js";
+import { MonitorSuggestionStrip } from "@/MonitorSuggestionStrip.js";
 import { selectWorkspaceZCodeState, useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import type { RemoteConnectionLogEntry } from "@/hooks/useRemoteConnectionLogs.js";
@@ -1122,6 +1123,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
         </BorderBeam>
 
         <CollapsibleContent>
+          <MonitorSuggestionStrip tasks={taskItems} onOpenSession={handleSelectTask} />
           <TaskList
             workspacePath={tab.workspacePath}
             remoteSessionId={tab.remoteSessionId}

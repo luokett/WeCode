@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { SessionNoticeLedger } from "@zcode/services";
 import {
   buildMonitorFacts,
   buildNudgeText,
@@ -53,10 +52,8 @@ describe("列表项 → 判定事实", () => {
 });
 
 describe("整表判定", () => {
-  const evaluate = (
-    tasks: MonitorTaskLike[],
-    ledger = new SessionNoticeLedger(),
-  ) => evaluateMonitorSuggestions({ tasks, now: NOW, ledger });
+  // 面板可见性不受"通知冷却"约束（冷却只约束 toast/通知，由 hook 处理）
+  const evaluate = (tasks: MonitorTaskLike[]) => evaluateMonitorSuggestions({ tasks, now: NOW });
 
   it("中断 + 静默超窗 → 一条建议，带证据与预填文案", () => {
     const { suggestions, considered } = evaluate([task()]);
@@ -75,13 +72,6 @@ describe("整表判定", () => {
       task({ taskId: "b", activity: { phase: "running", lastActivityAt: NOW - 30 * MIN } }),
       task({ taskId: "c", archived: true }),
     ]);
-    expect(suggestions).toEqual([]);
-  });
-
-  it("冷却期内已提醒过 → 不再重复建议", () => {
-    const ledger = new SessionNoticeLedger();
-    ledger.record("sess_1", NOW - 5 * MIN);
-    const { suggestions } = evaluate([task()], ledger);
     expect(suggestions).toEqual([]);
   });
 
