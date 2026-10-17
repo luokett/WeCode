@@ -239,10 +239,8 @@ export function MonitorBall({
         .find((provider) => provider.providerId === providerId)
         ?.models.find((candidate) => candidate.modelId === modelId);
       const levels = model?.config.optionSpecs.reasoningLevel.values ?? [];
-      const level =
-        recent?.thoughtLevel && levels.includes(recent.thoughtLevel)
-          ? recent.thoughtLevel
-          : levels[levels.length - 1];
+      // 任务自己的档位优先；它本来就是可用的，缺省再退到该模型的最高档。
+      const level = recent?.thoughtLevel ?? levels[levels.length - 1];
       if (level) {
         return { providerId, modelId, options: { reasoningLevel: level } };
       }
