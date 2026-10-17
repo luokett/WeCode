@@ -1,12 +1,28 @@
 import { useCallback, useMemo } from "react";
 import { AlertTriangle, Copy, X } from "lucide-react";
 import type { ZCodeTaskMeta } from "@zcode/shared";
+import type { MonitorPolicyConfig } from "@zcode/services";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useMonitorSuggestions } from "@/hooks/useMonitorSuggestions.js";
 import type { MonitorSuggestion } from "@/lib/monitorSuggestions.js";
 import { getTaskListRowActivity } from "@/v4/taskListRowActivity.js";
+
+/**
+ * 验收/调试用的策略覆盖：`localStorage["wecode.monitor.quietMs"] = "1000"` 可把静默窗口
+ * 从默认 10 分钟降到 1 秒，方便立刻看到监控条（不写界面上，避免变成常规设置）。
+ */
+function readDevPolicyConfig(): MonitorPolicyConfig | undefined {
+  try {
+    const raw = localStorage.getItem("wecode.monitor.quietMs");
+    if (raw === null) return undefined;
+    const quietMs = Number(raw);
+    return Number.isFinite(quietMs) && quietMs >= 0 ? { quietMs } : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * 侧栏监控条（A 期）：只提示"哪个会话疑似中断/出错"，不代发消息。
@@ -23,6 +39,7 @@ export function MonitorSuggestionStrip({
   onOpenSession?: (taskId: string) => void;
 }) {
   const { intl } = useZCodeIntl();
+  const devPolicyConfig = useMemo(readDevPolicyConfig, []);
   // 把 sidecar activity 摊平成判定输入（lib 不依赖 host 内部字段名）
   const facts = useMemo(
     () =>
@@ -41,7 +58,7 @@ export function MonitorSuggestionStrip({
       }),
     [tasks],
   );
-  const { suggestions, dismiss } = useMonitorSuggestions({ tasks: facts });
+  const { suggestions, dismiss } = useMonitorSuggestions({ tasks: facts, config: devPolicyConfig });
 
   const copy = useCallback(
     async (suggestion: MonitorSuggestion) => {
