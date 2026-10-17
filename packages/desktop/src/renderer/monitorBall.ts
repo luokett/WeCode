@@ -63,8 +63,8 @@ let state: MonitorStateView = {
 let expanded = false;
 let dragging = false;
 let moved = false;
-let startX = 0;
-let startY = 0;
+let startScreenX = 0;
+let startScreenY = 0;
 
 const ICONS = {
   play: `<svg width="9" height="9" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M2.4 1.4 8.6 5 2.4 8.6z"/></svg>`,
@@ -287,14 +287,16 @@ ball.addEventListener("pointerdown", (event) => {
   if (event.button !== 0) return;
   dragging = true;
   moved = false;
-  startX = event.clientX;
-  startY = event.clientY;
+  // 用 screenX/screenY 判定点击阈值：窗口跟着光标移动时 clientX 会回到原值，
+  // 但屏幕坐标始终反映光标的真实位移。
+  startScreenX = event.screenX;
+  startScreenY = event.screenY;
   ball.setPointerCapture(event.pointerId);
   api?.dragStart();
 });
 ball.addEventListener("pointermove", (event) => {
   if (!dragging || moved) return;
-  if (Math.hypot(event.clientX - startX, event.clientY - startY) < 4) return;
+  if (Math.hypot(event.screenX - startScreenX, event.screenY - startScreenY) < 4) return;
   moved = true;
   shell.classList.add("dragging");
 });
