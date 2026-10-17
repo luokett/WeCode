@@ -1603,7 +1603,11 @@ function resolveFocusedDesktopZoomLevel(): number {
 
 function getApplicationWindowsExcludingCuaIndicator(): BrowserWindow[] {
   return BrowserWindow.getAllWindows().filter(
-    (win) => !win.isDestroyed() && !windowsCuaOperationIndicator.ownsWindow(win),
+    (win) =>
+      !win.isDestroyed() &&
+      !windowsCuaOperationIndicator.ownsWindow(win) &&
+      // 小w 悬浮球不是应用主窗口：activate / 复用逻辑不能把它当主界面
+      !win.webContents.getURL().includes("monitor-ball"),
   );
 }
 
@@ -2093,26 +2097,7 @@ app.whenReady().then(async () => {
   installLocalMediaPreviewProtocol(session.defaultSession.protocol, {
     isPathAuthorized: localMediaPreviewPathRegistry.isAuthorized,
   });
-  // 小w 桌面悬浮球：透明、无边框、始终置顶的独立窗口。
-  // 它不启动 host/CLI；状态由主窗口渲染层 push，动作经 main 转发回主窗口执行。
-  const monitorBall = createMonitorBallWindow({
-    BrowserWindow: ElectronBrowserWindow,
-    preloadPath,
-    rendererDir: join(import.meta.dirname, "../renderer"),
-    ...(!app.isPackaged && process.env["ELECTRON_RENDERER_URL"]
-      ? { rendererDevUrl: process.env["ELECTRON_RENDERER_URL"] }
-      : {}),
-    isPackaged: app.isPackaged,
-    workArea: screen.getPrimaryDisplay().workArea,
-    forwardAction: (action) => {
-      for (const candidate of ElectronBrowserWindow.getAllWindows()) {
-        if (candidate.isDestroyed()) continue;
-        if (candidate.webContents.getURL().includes("monitor-ball")) continue;
-        candidate.webContents.send("monitor-ball:action-forward", action);
-      }
-    },
-  });
-  app.on("before-quit", () => monitorBall.destroy());
+
   // 插件 UI 沙箱：注册表 + renderer 可调 IPC；scheme 的 privileged 注册已随 zcode-media 在 ready 前完成。
   installPluginSandboxHost({
     preloadPath: join(import.meta.dirname, "../preload/pluginSandbox.cjs"),
@@ -2578,6 +2563,27 @@ app.whenReady().then(async () => {
 
   logger.info("[startup] 创建主窗口");
   await primaryWindowCoordinator.ensurePrimaryWindow("app-ready");
+
+  // 小w 桌面悬浮球：透明、无边框、始终置顶的独立窗口。
+  // 它不启动 host/CLI；状态由主窗口渲染层 push，动作经 main 转发回主窗口执行。
+  const monitorBall = createMonitorBallWindow({
+    BrowserWindow: ElectronBrowserWindow,
+    preloadPath,
+    rendererDir: join(import.meta.dirname, "../renderer"),
+    ...(!app.isPackaged && process.env["ELECTRON_RENDERER_URL"]
+      ? { rendererDevUrl: process.env["ELECTRON_RENDERER_URL"] }
+      : {}),
+    isPackaged: app.isPackaged,
+    workArea: screen.getPrimaryDisplay().workArea,
+    forwardAction: (action) => {
+      for (const candidate of ElectronBrowserWindow.getAllWindows()) {
+        if (candidate.isDestroyed()) continue;
+        if (candidate.webContents.getURL().includes("monitor-ball")) continue;
+        candidate.webContents.send("monitor-ball:action-forward", action);
+      }
+    },
+  });
+  app.on("before-quit", () => monitorBall.destroy());
 
   const primaryWindow = getApplicationWindowsExcludingCuaIndicator()[0];
   if (primaryWindow) {
