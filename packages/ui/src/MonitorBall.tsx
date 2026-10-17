@@ -283,8 +283,9 @@ export function MonitorBall({
   const count = suggestions.length;
   const anchoredByDrag = pos !== null;
   // 面板永远贴着球：默认向左上展开；贴边时自动翻转（左/右、上/下）
+  // 默认停在窗口顶部居中（"桌面最上方"），面板向下展开；拖动后按屏幕边缘自动翻转
   const panelRightAligned = !anchoredByDrag || pos.x + BALL_SIZE > 400;
-  const panelOpensUp = !anchoredByDrag || pos.y > 460;
+  const panelOpensUp = anchoredByDrag && pos.y > 460;
   const panelSideStyle: React.CSSProperties = {
     width: 400,
     ...(panelRightAligned ? { right: 0 } : { left: 0 }),
@@ -293,7 +294,7 @@ export function MonitorBall({
 
   return (
     <div
-      className={anchoredByDrag ? "" : "fixed bottom-6 right-6 z-50"}
+      className={anchoredByDrag ? "" : "fixed left-1/2 top-3 z-50 -translate-x-1/2"}
       style={anchoredByDrag ? { position: "fixed", left: pos.x, top: pos.y, zIndex: 50 } : undefined}
     >
       {open ? (
