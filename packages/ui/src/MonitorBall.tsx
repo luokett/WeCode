@@ -97,11 +97,16 @@ function readStoredPosition(): { x: number; y: number } | null {
   }
 }
 
+interface ArchivedSessionView {
+  sessionId: string;
+  title: string;
+  updatedAt: number;
+}
+
 interface MonitorLogEntry {
   at: number;
   text: string;
-  tone: "auto" | "error";
-}
+  tone: "auto" | "error";}
 
 export function MonitorBall({
   tasks,
@@ -149,6 +154,39 @@ export function MonitorBall({
       return next;
     });
   }, []);
+
+  // 旧会话（已归档）：小w 有权限把它们重新取消归档并打开。
+  const [archivedSessions, setArchivedSessions] = useState<ArchivedSessionView[]>([]);
+  const refreshArchivedSessions = useCallback(async () => {
+    if (!windowControllerService) return;
+    try {
+      const result = await windowControllerService.listTaskList({
+        kind: "archived",
+        workspaceScopes: [
+          { workspacePath, ...(workspaceIdentity ? { workspaceIdentity } : {}) },
+        ],
+        sortBy: "updated",
+        limit: 40,
+      });
+      setArchivedSessions(
+        result.items.map((item) => ({
+          sessionId: item.taskId,
+          title: item.title.trim() || item.taskId,
+          updatedAt: item.updatedAt,
+        })),
+      );
+    } catch {
+      // 归档列表读失败不影响主列表，旧会话入口暂时为空。
+    }
+  }, [windowControllerService, workspaceIdentity, workspacePath]);
+  useEffect(() => {
+    void refreshArchivedSessions();
+  }, [refreshArchivedSessions]);
+  useEffect(() => {
+    const onFocus = () => void refreshArchivedSessions();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshArchivedSessions]);
   const facts = useMemo(
     () =>
       tasks
@@ -416,6 +454,33 @@ export function MonitorBall({
     setLog((current) => [entry, ...current].slice(0, 20));
   }, []);
 
+  // 打开一个已归档会话：先取消归档，再走正常的打开流程。
+  const openArchivedSession = useCallback(
+    async (sessionId: string): Promise<boolean> => {
+      if (!windowControllerService) return false;
+      const target = archivedSessions.find((item) => item.sessionId === sessionId);
+      if (!target) return false;
+      try {
+        await windowControllerService.mutateTask({
+          address: {
+            workspacePath,
+            ...(workspaceIdentity ? { workspaceIdentity } : {}),
+            taskId: sessionId,
+          },
+          mutation: { kind: "archive", archived: false },
+        });
+      } catch (error) {
+        toast(`打开旧会话失败：${String(error).slice(0, 80)}`);
+        return false;
+      }
+      setArchivedSessions((previous) => previous.filter((item) => item.sessionId !== sessionId));
+      appendLog({ at: Date.now(), text: `打开旧会话：${target.title.slice(0, 40)}`, tone: "auto" });
+      onOpenSession?.(sessionId);
+      return true;
+    },
+    [appendLog, archivedSessions, onOpenSession, windowControllerService, workspaceIdentity, workspacePath],
+  );
+
   const nudge = useCallback(
     async (suggestion: MonitorSuggestion, manual: boolean): Promise<boolean> => {
       if (!windowControllerService) return false;
@@ -464,6 +529,54 @@ export function MonitorBall({
   // 附在问题后面，让回答有全局上下文。会话是真普通会话，用户可在主窗口继续追问。
   const askXiaow = useCallback(
     async (text: string) => {
+      // 实权指令：直接说“打开/继续/恢复 <会话名>”，小w 自己去找并打开（含已归档）。
+      const openCommand = text.match(/^(?:帮我)?(打开|继续|恢复|开启)(?:一下)?[：:\s]*(.+)$/u);
+      if (openCommand) {
+        const keyword = openCommand[2]?.trim() ?? "";
+        if (keyword.length > 0) {
+          const needle = keyword.toLowerCase();
+          const matches = [
+            ...sessionViews
+              .filter((session) =>
+                (session.title ?? session.sessionId).toLowerCase().includes(needle),
+              )
+              .map((session) => ({
+                sessionId: session.sessionId,
+                title: session.title ?? session.sessionId,
+                archived: false,
+              })),
+            ...archivedSessions
+              .filter((session) => session.title.toLowerCase().includes(needle))
+              .map((session) => ({
+                sessionId: session.sessionId,
+                title: session.title,
+                archived: true,
+              })),
+          ];
+          if (matches.length === 1) {
+            const match = matches[0];
+            if (match) {
+              if (match.archived) await openArchivedSession(match.sessionId);
+              else onOpenSession?.(match.sessionId);
+              appendLog({
+                at: Date.now(),
+                text: `小w：已打开 ${match.title.slice(0, 30)}`,
+                tone: "auto",
+              });
+              return;
+            }
+          }
+          if (matches.length > 1) {
+            toast(
+              `匹配到 ${matches.length} 个会话，请说得更具体：${matches
+                .slice(0, 3)
+                .map((match) => match.title.slice(0, 18))
+                .join("、")}`,
+            );
+            return;
+          }
+        }
+      }
       const modelSelection = selectedModelSelection;
       const snapshot =
         sessionViews.length > 0
@@ -563,7 +676,9 @@ export function MonitorBall({
     },
     [
       appendLog,
+      archivedSessions,
       onOpenSession,
+      openArchivedSession,
       rememberMonitorTask,
       selectedModelSelection,
       sessionViews,
@@ -586,6 +701,7 @@ export function MonitorBall({
         nudgeText: suggestion.nudgeText,
       })),
       sessions: sessionViews,
+      archived: archivedSessions,
       overview,
       auto,
       models: modelOptions,
@@ -593,7 +709,17 @@ export function MonitorBall({
       theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
       log,
     });
-  }, [auto, desktopBall, log, modelOptions, monitorModel, overview, sessionViews, suggestions]);
+  }, [
+    archivedSessions,
+    auto,
+    desktopBall,
+    log,
+    modelOptions,
+    monitorModel,
+    overview,
+    sessionViews,
+    suggestions,
+  ]);
   useEffect(() => {
     if (!desktopBall) return;
     return desktopBall.onAction((action) => {
@@ -619,6 +745,10 @@ export function MonitorBall({
         void askXiaow(action.text.trim());
         return;
       }
+      if (action.type === "open-archived" && typeof action.sessionId === "string") {
+        void openArchivedSession(action.sessionId);
+        return;
+      }
       const target = suggestions.find((suggestion) => suggestion.sessionId === action.sessionId);
       if (!target) return;
       if (action.type === "nudge") manualNudge(target);
@@ -633,6 +763,7 @@ export function MonitorBall({
     manualNudge,
     nudge,
     onOpenSession,
+    openArchivedSession,
     suggestions,
     toggleAuto,
   ]);

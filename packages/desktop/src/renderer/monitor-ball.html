@@ -377,6 +377,29 @@
         letter-spacing: 0.04em;
         color: var(--faint);
       }
+      .archived-toggle {
+        width: 100%;
+        margin-top: 6px;
+        padding: 8px 0 4px;
+        border: 0;
+        border-top: 1px solid var(--line-soft);
+        background: transparent;
+        cursor: default;
+        text-align: left;
+      }
+      .archived-toggle:hover {
+        color: var(--muted);
+      }
+      .archived-toggle .arch-state {
+        margin-left: 6px;
+        color: var(--faint);
+      }
+      .row-session.archived .row-title {
+        color: var(--muted);
+      }
+      .row-session.archived .row-meta {
+        color: var(--faint);
+      }
       .list {
         display: flex;
         flex-direction: column;

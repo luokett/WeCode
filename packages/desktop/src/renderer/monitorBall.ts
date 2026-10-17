@@ -27,6 +27,7 @@ interface MonitorSessionView {
 interface MonitorStateView {
   suggestions: MonitorSuggestionView[];
   sessions: MonitorSessionView[];
+  archived: MonitorSessionView[];
   overview: { total: number; running: number; waiting: number; interrupted: number; failed: number };
   auto: boolean;
   models: { value: string; label: string }[];
@@ -53,6 +54,7 @@ const root = document.getElementById("root")!;
 let state: MonitorStateView = {
   suggestions: [],
   sessions: [],
+  archived: [],
   overview: { total: 0, running: 0, waiting: 0, interrupted: 0, failed: 0 },
   auto: false,
   models: [],
@@ -84,6 +86,10 @@ root.innerHTML = `
         <div class="suggestions" id="suggestions"></div>
         <div class="section-head"><span>会话</span><span id="sectionCount"></span></div>
         <div class="list" id="list"></div>
+        <button class="section-head archived-toggle" id="archivedToggle" type="button" style="display: none">
+          <span>旧会话</span><span id="archivedCount"></span>
+        </button>
+        <div class="list" id="archivedList" style="display: none"></div>
         <div class="empty" id="empty">
           <p class="empty-title">还没有会话</p>
           <p class="empty-sub">开一个任务后，小w 会在这里统揽进度。<br />中断、出错且无人等待的会话会主动提醒。</p>
@@ -100,6 +106,9 @@ root.innerHTML = `
       <span class="dot" id="dot"></span>
       <span class="label">小w</span>
       <span class="badge" id="badge" style="display: none"></span>
+      <span class="chev" aria-hidden="true">
+        <svg width="8" height="5" viewBox="0 0 8 5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l3 3 3-3"/></svg>
+      </span>
     </button>
   </div>
 `;
@@ -118,6 +127,10 @@ const logEl = document.getElementById("log")!;
 const autoBtn = document.getElementById("autoBtn") as HTMLButtonElement;
 const autoLabel = document.getElementById("autoLabel")!;
 const modelSel = document.getElementById("modelSel") as HTMLSelectElement;
+const archivedToggle = document.getElementById("archivedToggle") as HTMLButtonElement;
+const archivedCount = document.getElementById("archivedCount")!;
+const archivedList = document.getElementById("archivedList")!;
+let archivedOpen = false;
 
 function clock(at: number): string {
   return new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
@@ -210,7 +223,21 @@ function render(): void {
     })
     .join("");
   sectionCount.textContent = state.sessions.length > 0 ? `${state.sessions.length}` : "";
-  empty.style.display = state.sessions.length === 0 ? "block" : "none";
+  const archived = state.archived ?? [];
+  archivedToggle.style.display = archived.length > 0 ? "flex" : "none";
+  archivedCount.textContent = archived.length > 0 ? `${archived.length}` : "";
+  archivedList.style.display = archivedOpen && archived.length > 0 ? "flex" : "none";
+  archivedList.innerHTML = archived
+    .map(
+      (session) => `
+      <div class="row-session archived" data-session="${encodeURIComponent(session.sessionId)}" data-archived="1" role="button" tabindex="0">
+        <span class="row-dot"></span>
+        <span class="row-title">${escapeHtml(session.title ?? session.sessionId)}</span>
+        <span class="row-meta">${relativeTime(session.updatedAt)}</span>
+      </div>`,
+    )
+    .join("");
+  empty.style.display = state.sessions.length === 0 && archived.length === 0 ? "block" : "none";
 
   logEl.style.display = state.log.length > 0 ? "block" : "none";
   logEl.innerHTML =
@@ -249,13 +276,22 @@ document.getElementById("body")!.addEventListener("click", (event) => {
   }
   const row = target.closest(".row-session") as HTMLElement | null;
   if (row?.dataset.session) {
-    api?.action({ type: "open", sessionId: decodeURIComponent(row.dataset.session) });
+    api?.action({
+      type: row.dataset.archived === "1" ? "open-archived" : "open",
+      sessionId: decodeURIComponent(row.dataset.session),
+    });
   }
 });
 
 autoBtn.addEventListener("click", (event) => {
   event.stopPropagation();
   api?.action({ type: "toggle-auto" });
+});
+
+archivedToggle.addEventListener("click", (event) => {
+  event.stopPropagation();
+  archivedOpen = !archivedOpen;
+  render();
 });
 
 modelSel.addEventListener("click", (event) => event.stopPropagation());
