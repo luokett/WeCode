@@ -32,8 +32,14 @@ export interface MonitorSessionFacts {
   sessionId: string;
   /** SessionSummary.phase：draft/prewarming/running/completedSuccess/completedInterrupted/error */
   phase: string;
-  /** 会话已正常收尾（与"中断"区分：收尾了就不该催） */
-  sessionEnded?: boolean;
+  /**
+   * 用户主动归档（会话已收进归档区）。
+   *
+   * ⚠ 不要用 sessions-index 的 `sessionEnded`：它的语义是"当前轮已收口"
+   * （`sessionEnded = phase !== "error"`，product-projection.ts），**中断时也是 true**。
+   * 拿它当"已完成"会把最该监控的"中断"场景整个排除掉（实测踩过）。
+   */
+  archived?: boolean;
   /** 有没有待处理的交互（权限请求 / AskUserQuestion / 等输入） */
   hasPendingInteraction?: boolean;
   /** 最后一次活动时间（毫秒时间戳） */
@@ -43,7 +49,7 @@ export interface MonitorSessionFacts {
 }
 
 export type MonitorSkipCode =
-  | "session_ended"
+  | "archived"
   | "awaiting_user"
   | "not_terminal"
   | "still_active"
@@ -85,8 +91,8 @@ export function evaluateMonitorSession(input: {
     code,
   });
 
-  // 正常收尾的会话不该被催（用户主动结束/任务完成即关）。
-  if (facts.sessionEnded === true) return skip("session_ended");
+  // 用户主动归档的会话不该被催（这是"用户关了它"，不是"它卡住了"）。
+  if (facts.archived === true) return skip("archived");
   // 等主人：绝对不能催。这一条必须先于终态判断——终态 + 待交互 = 在等回答。
   if (facts.hasPendingInteraction === true) return skip("awaiting_user");
 
@@ -126,7 +132,7 @@ export function evaluateMonitorSession(input: {
 export function describeMonitorNotice(decision: MonitorDecision): string {
   if (decision.action === "skip") {
     const label: Record<MonitorSkipCode, string> = {
-      session_ended: "会话已正常收尾",
+      archived: "会话已被归档",
       awaiting_user: "正在等主人回答，不能催",
       not_terminal: "会话不在终态（可能在正常运行）",
       still_active: "仍在静默观察窗口内",

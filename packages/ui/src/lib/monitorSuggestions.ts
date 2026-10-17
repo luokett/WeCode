@@ -69,7 +69,9 @@ export function buildMonitorFacts(task: MonitorTaskLike): MonitorSessionFacts {
   return {
     sessionId: task.taskId,
     phase,
-    sessionEnded: task.archived === true,
+    // 注意：用 archived（用户主动归档），不用 summaries 的 sessionEnded——
+    // 后者语义是"当前轮已收口"，中断时也是 true，会把要监控的场景排除掉。
+    archived: task.archived === true,
     hasPendingInteraction:
       task.pendingInteraction !== undefined && task.pendingInteraction !== null
         ? true

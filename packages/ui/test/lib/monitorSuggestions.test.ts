@@ -45,8 +45,8 @@ describe("列表项 → 判定事实", () => {
     expect(buildMonitorFacts(task()).hasPendingInteraction).toBe(false);
   });
 
-  it("归档视为已收尾；活动时间缺失时退化到 updatedAt", () => {
-    expect(buildMonitorFacts(task({ archived: true })).sessionEnded).toBe(true);
+  it("归档标记透传；活动时间缺失时退化到 updatedAt", () => {
+    expect(buildMonitorFacts(task({ archived: true })).archived).toBe(true);
     expect(buildMonitorFacts(task({ activity: { phase: "error" }, updatedAt: 123 })).lastActivityAt).toBe(123);
   });
 });

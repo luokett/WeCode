@@ -33,9 +33,16 @@ describe("绝不该催的情况", () => {
     expect(decision).toMatchObject({ action: "skip", code: "awaiting_user" });
   });
 
-  it("会话已正常收尾：不催", () => {
-    const decision = evaluate({ sessionEnded: true });
-    expect(decision).toMatchObject({ action: "skip", code: "session_ended" });
+  it("用户主动归档：不催（注意不是 sessionEnded——中断时它也是 true）", () => {
+    const decision = evaluate({ archived: true });
+    expect(decision).toMatchObject({ action: "skip", code: "archived" });
+  });
+
+  it("中断终态不会被 sessionEnded 语义误杀（回归：它的真实语义是当前轮已收口）", () => {
+    // 生产里 interrupted 的 sessionEnded 为 true；这里显式模拟"事实里没有 archived"，
+    // 判定必须仍然给 notify——否则最该监控的场景会被整个排除。
+    const decision = evaluate({ phase: "completedInterrupted" });
+    expect(decision).toMatchObject({ action: "notify", reason: "interrupted" });
   });
 
   it("非终态（可能在正常运行/只是慢）：不催", () => {
