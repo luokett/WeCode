@@ -56,73 +56,70 @@
       }
 
       /* ── 悬浮球：纯色圆 + 细描边 + 一个状态点 ─────────────── */
-      .shell {
+      #root {
         position: relative;
-        width: 80px;
-        height: 80px;
+        width: 100%;
+        height: 100%;
       }
+      .shell {
+        position: absolute;
+        inset: 0;
+      }
+      /* 收起态：贴顶胶囊。展开时窗口向左右对称生长，胶囊的屏幕位置不变。 */
       .ball {
         position: absolute;
-        left: 12px;
-        top: 12px;
-        width: 56px;
-        height: 56px;
-        padding: 0;
-        border: 0;
-        border-radius: 50%;
-        background: transparent;
+        left: 50%;
+        top: 8px;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        width: 112px;
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: #1c1c1c;
+        box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.5);
+        color: rgba(230, 230, 230, 0.78);
         cursor: grab;
         outline: none;
+        transition: border-color 120ms ease, background 120ms ease;
       }
       .ball:active,
       .shell.dragging .ball {
         cursor: grabbing;
       }
-      .core {
-        position: absolute;
-        inset: 0;
-        border-radius: 50%;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: #1c1c1c;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.5);
-        color: #ededed;
-        font-size: 20px;
-        font-weight: 600;
-        letter-spacing: 0.01em;
-        transition: border-color 120ms ease, background 120ms ease;
-      }
-      body.light .core {
+      body.light .ball {
         background: #ffffff;
         border-color: rgba(0, 0, 0, 0.12);
-        color: #1a1a1a;
+        color: rgba(29, 29, 29, 0.72);
       }
-      .ball:hover .core {
+      .ball:hover {
         border-color: rgba(255, 255, 255, 0.26);
       }
-      body.light .ball:hover .core {
+      body.light .ball:hover {
         border-color: rgba(0, 0, 0, 0.22);
       }
-      .shell.alert .core {
+      .shell.alert .ball {
         border-color: rgba(255, 138, 48, 0.5);
       }
-      .shell.dragging .core {
+      .shell.dragging .ball {
         opacity: 0.92;
       }
+      .label {
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.02em;
+        line-height: 1;
+      }
       .dot {
-        position: absolute;
-        right: 2px;
-        bottom: 2px;
-        width: 7px;
-        height: 7px;
+        width: 6px;
+        height: 6px;
         border-radius: 50%;
         background: var(--ok);
-        box-shadow: 0 0 0 2px rgba(12, 12, 12, 0.55);
-      }
-      body.light .dot {
-        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+        flex-shrink: 0;
       }
       .dot.warn {
         background: var(--accent);
@@ -131,12 +128,9 @@
         background: var(--bad);
       }
       .badge {
-        position: absolute;
-        top: -1px;
-        right: -1px;
         min-width: 15px;
         height: 15px;
-        padding: 0 3px;
+        padding: 0 4px;
         border-radius: 999px;
         background: var(--accent);
         color: #1b0e02;
@@ -151,8 +145,8 @@
       /* ── 面板 ─────────────────────────────────────────────── */
       .panel {
         position: absolute;
-        left: 12px;
-        top: 78px;
+        left: 10px;
+        top: 48px;
         width: 400px;
         height: 540px;
         display: none;

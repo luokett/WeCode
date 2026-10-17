@@ -93,8 +93,8 @@ root.innerHTML = `
       <div class="foot">拖动小球可移位</div>
     </div>
     <button class="ball" id="ball" type="button" aria-label="小w 全局监控">
-      <span class="core">w</span>
       <span class="dot" id="dot"></span>
+      <span class="label">小w</span>
       <span class="badge" id="badge" style="display: none"></span>
     </button>
   </div>
@@ -262,6 +262,14 @@ modelSel.addEventListener("change", () => {
 document.getElementById("closeBtn")!.addEventListener("click", (event) => {
   event.stopPropagation();
   setExpanded(false);
+});
+
+// 点桌面/其他窗口时自动收起（展开时窗口才可聚焦，收起态不会误触发）。
+window.addEventListener("blur", () => {
+  if (expanded) setExpanded(false);
+});
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && expanded) setExpanded(false);
 });
 
 // 拖动小球：位移由主进程按屏幕光标计算；这里只负责起止和点击判定。

@@ -36,11 +36,13 @@ function writeStoredPosition(x: number, y: number): void {
   }
 }
 
-// 球本身 56px，窗口四周留 12px 透明边：辉光、角标、投影都需要窗口内的空间，
-// 否则会被窗口边界裁成方块（透明窗口的"裁剪"是硬切，非常显眼）。
-const BALL_INSET = 12;
-const COLLAPSED = { width: 56 + BALL_INSET * 2, height: 56 + BALL_INSET * 2 };
-const EXPANDED = { width: COLLAPSED.width + 400 - 56, height: 632 };
+// 收起态是贴顶胶囊（112×32），窗口四周留 10px 透明边给投影和悬停描边。
+// 展开时窗口向左右对称生长，胶囊保持屏幕位置不动，面板从胶囊下方展开。
+const CAPSULE = { width: 112, height: 32 };
+const INSET = 10;
+const COLLAPSED = { width: CAPSULE.width + INSET * 2, height: CAPSULE.height + INSET * 2 };
+const EXPANDED = { width: 420, height: 600 };
+const EXPAND_DELTA_X = Math.round((EXPANDED.width - COLLAPSED.width) / 2);
 const CHANNELS = {
   ready: "monitor-ball:ready",
   pushState: "monitor-ball:push-state",
@@ -173,7 +175,8 @@ export function createMonitorBallWindow(
     dragOrigin = null;
     if (shouldPersist && !win.isDestroyed()) {
       const bounds = win.getBounds();
-      writeStoredPosition(bounds.x, bounds.y);
+      // 统一按“收起态窗口原点”存：展开态窗口比收起态左右各多 EXPAND_DELTA_X。
+      writeStoredPosition(bounds.x + (expanded ? EXPAND_DELTA_X : 0), bounds.y);
     }
   };
 
@@ -203,9 +206,10 @@ export function createMonitorBallWindow(
     expanded = next;
     const bounds = win.getBounds();
     const size = expanded ? EXPANDED : COLLAPSED;
-    // 展开时把整个窗口夹回工作区：下方放不下就上移，右侧放不下就左移，
-    // 否则面板会被屏幕边缘裁掉。
-    const pos = clampToWorkArea(bounds.x, bounds.y, size.width, size.height);
+    // 窗口向左右对称生长/收缩，胶囊在屏幕上的位置保持不变。
+    const targetX = bounds.x + (expanded ? -EXPAND_DELTA_X : EXPAND_DELTA_X);
+    // 再把整个窗口夹回工作区：下方放不下就上移，左右放不下就平移，避免面板被裁掉。
+    const pos = clampToWorkArea(targetX, bounds.y, size.width, size.height);
     win.setBounds({ x: pos.x, y: pos.y, width: size.width, height: size.height });
     // 展开后允许激活：面板里的原生 <select> 下拉需要窗口可聚焦；收起后恢复“不抢焦点”。
     win.setFocusable(expanded);
