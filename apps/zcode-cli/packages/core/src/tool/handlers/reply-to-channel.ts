@@ -111,7 +111,53 @@ export const replyToChannelToolEntry: ToolEntry = {
       },
     },
   },
-  outputSchema: z.toJSONSchema(channelReplyResultSchema),
+  // Provider-visible 输出契约手写扁平化：结果是一个 union（投递结果 / 需要澄清），
+  // 而 z.toJSONSchema(union) 会产出 anyOf —— 部分 OpenAI 兼容端点会因此拒收整个 tools
+  // 数组（tool-contracts 的 provider 兼容性检查也会拦）。这里手写一份扁平 super-set
+  // 只作模型可读的契约；真正的严格校验仍由 runtimeOutputSchema 承担。
+  outputSchema: {
+    type: "object",
+    additionalProperties: true,
+    required: ["status"],
+    description:
+      'Reply result. Delivered: status is "sent" | "failed" | "unknown" | "invalidated" with deliveryId (and optional providerMessageId/error). Nothing sent: status is "needs_clarification" with unresolved[] — report those candidates to the user and ask them to choose.',
+    properties: {
+      status: {
+        type: "string",
+        enum: ["sent", "failed", "unknown", "invalidated", "needs_clarification"],
+      },
+      deliveryId: { type: "string" },
+      providerMessageId: { type: "string" },
+      error: { type: "string" },
+      unresolved: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: true,
+          properties: {
+            name: { type: "string" },
+            reason: {
+              type: "string",
+              enum: ["ambiguous", "not_found", "unavailable", "selection_expired"],
+            },
+            candidates: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: true,
+                properties: {
+                  ref: { type: "string" },
+                  name: { type: "string" },
+                  label: { type: "string" },
+                  kind: { type: "string", enum: ["user", "bot", "unknown"] },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
   runtimeInputSchema: inputSchema,
   runtimeOutputSchema: channelReplyResultSchema,
   permission: {
