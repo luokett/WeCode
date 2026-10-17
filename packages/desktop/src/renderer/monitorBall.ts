@@ -90,7 +90,11 @@ root.innerHTML = `
         </div>
         <div class="log" id="log"></div>
       </div>
-      <div class="foot">拖动小球可移位</div>
+      <div class="askbar">
+        <input id="askInput" type="text" maxlength="2000" placeholder="问小w…" aria-label="问小w" />
+        <button id="askSend" class="send" type="button" aria-label="发送" disabled>↑</button>
+      </div>
+      <div class="foot">拖动胶囊可移位 · 回车发送</div>
     </div>
     <button class="ball" id="ball" type="button" aria-label="小w 全局监控">
       <span class="dot" id="dot"></span>
@@ -262,6 +266,31 @@ modelSel.addEventListener("change", () => {
 document.getElementById("closeBtn")!.addEventListener("click", (event) => {
   event.stopPropagation();
   setExpanded(false);
+});
+
+const askInput = document.getElementById("askInput") as HTMLInputElement;
+const askSend = document.getElementById("askSend") as HTMLButtonElement;
+
+function submitAsk(): void {
+  const text = askInput.value.trim();
+  if (text.length === 0) return;
+  api?.action({ type: "ask", text });
+  askInput.value = "";
+  askSend.disabled = true;
+}
+
+askInput.addEventListener("input", () => {
+  askSend.disabled = askInput.value.trim().length === 0;
+});
+askInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    submitAsk();
+  }
+});
+askSend.addEventListener("click", (event) => {
+  event.stopPropagation();
+  submitAsk();
 });
 
 // 点桌面/其他窗口时自动收起（展开时窗口才可聚焦，收起态不会误触发）。

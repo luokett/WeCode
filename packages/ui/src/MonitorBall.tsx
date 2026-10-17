@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { AlertTriangle, GripVertical, Radar, Send, X } from "lucide-react";
-import type { ZCodeTaskMeta } from "@zcode/shared";
+import { generateTraceId, type ZCodeTaskMeta } from "@zcode/shared";
 import type { MonitorPolicyConfig } from "@zcode/services";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
@@ -8,6 +8,7 @@ import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useMonitorSuggestions } from "@/hooks/useMonitorSuggestions.js";
 import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
 import { buildAutoNudgePrompt, type MonitorSuggestion } from "@/lib/monitorSuggestions.js";
+import { parseModelPickerValue } from "@/lib/zcodeSessionProjection.js";
 import { getTaskListRowActivity } from "@/v4/taskListRowActivity.js";
 
 /**
@@ -27,7 +28,7 @@ import { getTaskListRowActivity } from "@/v4/taskListRowActivity.js";
 
 interface MonitorBallWindowBridge {
   pushState(state: unknown): void;
-  onAction(callback: (action: { type?: string; sessionId?: string; value?: string }) => void): () => void;
+  onAction(callback: (action: { type?: string; sessionId?: string; value?: string; text?: string }) => void): () => void;
 }
 function monitorBallBridge(): MonitorBallWindowBridge | undefined {
   return (window as unknown as { monitorBall?: MonitorBallWindowBridge }).monitorBall;
@@ -37,6 +38,7 @@ const AUTO_KEY = "wecode.monitor.auto";
 const QUIET_KEY = "wecode.monitor.quietMs";
 const POS_KEY = "wecode.monitor.ballPos";
 const MODEL_KEY = "wecode.monitor.model";
+const TASK_KEY = "wecode.monitor.taskId";
 const AUTO_MAX_PER_HOUR = 2;
 const AUTO_MIN_GAP_MS = 10 * 60_000;
 const BALL_SIZE = 44;
@@ -50,6 +52,15 @@ function readDevPolicyConfig(): MonitorPolicyConfig | undefined {
   } catch {
     return undefined;
   }
+}
+
+function describeAge(at: number): string {
+  const diff = Date.now() - at;
+  if (!Number.isFinite(diff) || diff < 0) return "刚刚";
+  if (diff < 60_000) return "刚刚";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
+  return `${Math.floor(diff / 86_400_000)} 天前`;
 }
 
 function readStoredPosition(): { x: number; y: number } | null {
@@ -84,7 +95,7 @@ export function MonitorBall({
   workspaceIdentity?: string;
   onOpenSession?: (taskId: string) => void;
 }) {
-  const { windowControllerService } = useBaseWorkspaceServices();
+  const { windowControllerService, zcodeTaskService } = useBaseWorkspaceServices();
   const policyConfig = useMemo(readDevPolicyConfig, []);
   const facts = useMemo(
     () =>
@@ -294,6 +305,83 @@ export function MonitorBall({
     [nudge],
   );
 
+  // ── 小w 专属对话 ─────────────────────────────────────────────
+  // 第一次提问时建一个专属会话（标题来自首条问题），之后复用；每次把全部会话快照
+  // 附在问题后面，让回答有全局上下文。会话是真普通会话，用户可在主窗口继续追问。
+  const askXiaow = useCallback(
+    async (text: string) => {
+      try {
+        let taskId = "";
+        try {
+          taskId = localStorage.getItem(TASK_KEY) ?? "";
+        } catch {
+          taskId = "";
+        }
+        if (taskId.length === 0 || !tasks.some((task) => task.taskId === taskId)) {
+          const created = await zcodeTaskService.createTask({
+            workspacePath,
+            ...(workspaceIdentity ? { workspaceIdentity } : {}),
+            ...(monitorModel ? { modelSelection: parseModelPickerValue(monitorModel) } : {}),
+          });
+          taskId = created.taskId;
+          try {
+            localStorage.setItem(TASK_KEY, taskId);
+          } catch {
+            // 存不住就每次新建，不影响提问。
+          }
+        }
+        const snapshot =
+          sessionViews.length > 0
+            ? sessionViews
+                .slice(0, 40)
+                .map((session) => {
+                  const phase = session.pending
+                    ? "等用户回复"
+                    : session.phase === "running" || session.phase === "prewarming"
+                      ? "运行中"
+                      : session.phase === "error"
+                        ? "出错"
+                        : session.phase === "completedInterrupted"
+                          ? "已中断"
+                          : "空闲";
+                  return `- ${session.title ?? session.sessionId}：${phase}，最近更新 ${describeAge(session.updatedAt)}`;
+                })
+                .join("\n")
+            : "- （当前没有会话）";
+        await zcodeTaskService.sendPrompt({
+          taskId,
+          traceId: generateTraceId(taskId),
+          clientId: "monitor",
+          clientLabel: "monitor (chat)",
+          content: [
+            text,
+            "",
+            "——",
+            "你是小w，负责统管本工作区所有会话。当前会话快照：",
+            snapshot,
+            "",
+            "回答时只做状态分析和建议，不要修改任何文件；需要执行操作时告诉我该在面板里点哪里。",
+          ].join("\n"),
+        });
+        appendLog({ at: Date.now(), text: `小w 对话：${text.slice(0, 40)}`, tone: "auto" });
+        onOpenSession?.(taskId);
+      } catch (error) {
+        toast(`小w 暂时无法回答：${String(error).slice(0, 100)}`);
+        appendLog({ at: Date.now(), text: `小w 对话失败：${String(error).slice(0, 80)}`, tone: "error" });
+      }
+    },
+    [
+      appendLog,
+      monitorModel,
+      onOpenSession,
+      sessionViews,
+      tasks,
+      workspaceIdentity,
+      workspacePath,
+      zcodeTaskService,
+    ],
+  );
+
   // 桌面悬浮球（独立置顶窗口）：推送状态过去，并接收它转发回来的动作。
   // 存在桌面窗口时，应用内的球不再显示（避免出现两个小w）。
   const desktopBall = monitorBallBridge();
@@ -335,13 +423,27 @@ export function MonitorBall({
         })();
         return;
       }
+      if (action.type === "ask" && typeof action.text === "string" && action.text.trim().length > 0) {
+        void askXiaow(action.text.trim());
+        return;
+      }
       const target = suggestions.find((suggestion) => suggestion.sessionId === action.sessionId);
       if (!target) return;
       if (action.type === "nudge") manualNudge(target);
       else if (action.type === "dismiss") dismiss(target);
       else if (action.type === "open") onOpenSession?.(target.sessionId);
     });
-  }, [chooseMonitorModel, desktopBall, dismiss, manualNudge, nudge, onOpenSession, suggestions, toggleAuto]);
+  }, [
+    askXiaow,
+    chooseMonitorModel,
+    desktopBall,
+    dismiss,
+    manualNudge,
+    nudge,
+    onOpenSession,
+    suggestions,
+    toggleAuto,
+  ]);
 
   useEffect(() => {
     if (!auto || !windowControllerService) return;
