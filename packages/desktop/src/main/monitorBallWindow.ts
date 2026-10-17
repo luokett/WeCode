@@ -164,6 +164,11 @@ export function createMonitorBallWindow(
     startX: number;
     startY: number;
     moved: boolean;
+    windowX: number;
+    windowY: number;
+    width: number;
+    height: number;
+    area: Rectangle;
   } | null = null;
 
   const stopDrag = (): void => {
@@ -196,14 +201,17 @@ export function createMonitorBallWindow(
       dragOrigin.moved = true;
       if (expanded) draggedWhileExpanded = true;
     }
-    const bounds = win.getBounds();
-    const next = clampToWorkArea(
-      cursor.x - dragOrigin.offsetX,
-      cursor.y - dragOrigin.offsetY,
-      bounds.width,
-      bounds.height,
-    );
-    if (next.x !== bounds.x || next.y !== bounds.y) win.setPosition(next.x, next.y);
+    // 拖动期间窗口尺寸不会变：显示器范围和窗口位置都在开始时缓存，
+    // 每 8ms 只做一次光标读取 + 一次 setPosition，减少主进程往返。
+    const maxX = dragOrigin.area.x + dragOrigin.area.width - dragOrigin.width;
+    const maxY = dragOrigin.area.y + dragOrigin.area.height - dragOrigin.height;
+    const nextX = Math.min(Math.max(dragOrigin.area.x, cursor.x - dragOrigin.offsetX), Math.max(dragOrigin.area.x, maxX));
+    const nextY = Math.min(Math.max(dragOrigin.area.y, cursor.y - dragOrigin.offsetY), Math.max(dragOrigin.area.y, maxY));
+    if (nextX !== dragOrigin.windowX || nextY !== dragOrigin.windowY) {
+      dragOrigin.windowX = nextX;
+      dragOrigin.windowY = nextY;
+      win.setPosition(nextX, nextY);
+    }
   };
 
   const setExpanded = (next: boolean): void => {
@@ -216,6 +224,8 @@ export function createMonitorBallWindow(
         capsuleY: bounds.y + CAPSULE_TOP,
       };
       draggedWhileExpanded = false;
+      // 先放开焦点限制再改尺寸，Windows 窗口样式切换和 resize 不在同一帧里挤着做。
+      win.setFocusable(true);
     }
     expanded = next;
     const size = expanded ? EXPANDED : COLLAPSED;
@@ -228,9 +238,9 @@ export function createMonitorBallWindow(
     // 再把整个窗口夹回工作区：下方放不下就上移，左右放不下就平移，避免面板被裁掉。
     const pos = clampToWorkArea(targetX, targetY, size.width, size.height);
     win.setBounds({ x: pos.x, y: pos.y, width: size.width, height: size.height });
-    // 展开后允许激活：面板里的原生 <select> 下拉需要窗口可聚焦；收起后恢复“不抢焦点”。
-    win.setFocusable(expanded);
+    // 收起后恢复“不抢焦点”。
     if (!expanded) {
+      win.setFocusable(false);
       expandAnchor = null;
       draggedWhileExpanded = false;
     }
@@ -249,15 +259,24 @@ export function createMonitorBallWindow(
     stopDrag();
     const cursor = screen.getCursorScreenPoint();
     const bounds = win.getBounds();
+    const area = screen.getDisplayNearestPoint({
+      x: bounds.x + Math.round(bounds.width / 2),
+      y: bounds.y + Math.round(bounds.height / 2),
+    }).workArea;
     dragOrigin = {
       offsetX: cursor.x - bounds.x,
       offsetY: cursor.y - bounds.y,
       startX: cursor.x,
       startY: cursor.y,
       moved: false,
+      windowX: bounds.x,
+      windowY: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
+      area,
     };
-    // 16ms ≈ 60Hz；setInterval 不受渲染层 rAF/后台节流影响。
-    dragTimer = setInterval(tickDrag, 16);
+    // 8ms 轮询：比 60Hz 更早拿到光标变化，移动更跟手；只在位置真的变化时才 setPosition。
+    dragTimer = setInterval(tickDrag, 8);
     dragTimer.unref?.();
     // 若 pointerup 因任何原因没送达，30s 后自动停，避免球自己跑。
     dragGuard = setTimeout(stopDrag, 30_000);
