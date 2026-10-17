@@ -269,6 +269,29 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     version: "0.1.0",
   },
   {
+    // 方法论型插件：告诉 agent 有哪些视频工具、怎么选、怎么验收。
+    defaultEnabled: true,
+    listing: {
+      author: ZAI_AUTHOR,
+      category: "productivity",
+      displayName: "Video Production",
+      displayName_i18n: { "zh-CN": "视频制作方法论" },
+      description_i18n: {
+        "zh-CN":
+          "产品视频制作方法论：信息采集、卖点提炼、镜头语言轮换，以及 openfilm / Remotion / ffmpeg 的工具选择与验收。",
+      },
+    },
+    name: "video-production",
+    requiredSeedPaths: ["skills/video-production/SKILL.md"],
+    rootCandidates: [
+      "packages/video-production-plugin",
+      "../video-production-plugin",
+      "../../video-production-plugin",
+      "../../../video-production-plugin",
+    ],
+    version: "0.1.0",
+  },
+  {
     listing: {
       author: ZAI_AUTHOR,
       category: "developer-tools",

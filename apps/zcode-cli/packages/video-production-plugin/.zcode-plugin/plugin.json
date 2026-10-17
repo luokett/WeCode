@@ -1,0 +1,14 @@
+{
+  "name": "video-production",
+  "version": "0.1.0",
+  "description": "Product video production methodology and tool selection: openfilm, Remotion/video-shotcraft, ffmpeg, real-UI capture and data mining.",
+  "description_i18n": {
+    "en": "Product video production methodology: gather facts, extract evidence-backed selling points, rotate shot language, then validate with openfilm look/render.",
+    "zh-CN": "产品视频制作方法论：先采集事实、提炼有实据的卖点，再用轮换的镜头语言表达，最后用 openfilm 验收出片。含 openfilm / Remotion / ffmpeg 的工具选择。"
+  },
+  "author": {
+    "name": "WeCode"
+  },
+  "license": "MIT",
+  "skills": "skills"
+}

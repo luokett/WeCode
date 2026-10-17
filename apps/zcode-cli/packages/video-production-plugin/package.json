@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@zcode/video-production-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Product video production methodology and tool selection (openfilm, Remotion, ffmpeg).",
+  "type": "module"
+}
