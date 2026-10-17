@@ -68,9 +68,10 @@ function parseMonitorModelSelection(
 ): ReturnType<typeof parseModelPickerValue> | undefined {
   if (value.length === 0) return undefined;
   try {
-    return parseModelPickerValue(value);
+    const selection = parseModelPickerValue(value);
+    // 协议要求必须带推理档位；旧格式缺档位时按“跟随当前会话”处理，不阻断提问。
+    return selection.options?.reasoningLevel ? selection : undefined;
   } catch {
-    // 旧格式/已被删除的模型：按“跟随当前会话”处理，不阻断提问。
     return undefined;
   }
 }
@@ -177,17 +178,27 @@ export function MonitorBall({
   const modelOptions = useMemo(() => {
     if (modelRead.state.status !== "ready") return [];
     return modelRead.state.view.providers.flatMap((provider) =>
-      provider.models.map((model) => ({
-        value: `${provider.providerId}/${model.modelId}`,
-        label: `${provider.providerName ?? provider.providerId} / ${model.modelId}`,
-      })),
+      provider.models.flatMap((model) => {
+        const base = `${provider.providerName ?? provider.providerId} / ${model.modelId}`;
+        const levels = model.config.optionSpecs.reasoningLevel.values;
+        if (levels.length === 0) {
+          return [{ value: `${provider.providerId}/${model.modelId}`, label: base }];
+        }
+        // 协议要求必须带推理档位（缺省会直接报错），所以每个档位一条选项。
+        return levels.map((level) => ({
+          value: `${provider.providerId}/${model.modelId}$${level}`,
+          label: `${base} · ${level}`,
+        }));
+      }),
     );
   }, [modelRead.state]);
   const [monitorModel, setMonitorModel] = useState<string>(() => {
     try {
       const stored = localStorage.getItem(MODEL_KEY) ?? "";
-      // 旧版用 "provider|model" 存值，创建会话的解析器只认 "provider/model"；读时迁移。
-      return stored.includes("|") ? stored.replace("|", "/") : stored;
+      // 旧版用 "provider|model" 存值；再早的版本没有推理档位（xxx/yyy），
+      // 直接拿来创建会话会被协议拒绝，统一回落到“跟随当前会话”。
+      const migrated = stored.includes("|") ? stored.replace("|", "/") : stored;
+      return migrated.includes("$") ? migrated : "";
     } catch {
       return "";
     }

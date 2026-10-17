@@ -65,7 +65,7 @@
         position: absolute;
         inset: 0;
       }
-      /* 收起态：贴顶胶囊。展开时窗口向左右对称生长，胶囊的屏幕位置不变。 */
+      /* 收起态：贴顶胶囊，形态仿照应用会话头部的状态 chip（圆角矩形 + 细边框 + 小图标/文字）。 */
       .ball {
         position: absolute;
         left: 50%;
@@ -76,13 +76,13 @@
         justify-content: center;
         gap: 7px;
         width: 112px;
-        height: 32px;
-        padding: 0 12px;
-        border-radius: 999px;
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        background: #1c1c1c;
-        box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.5);
-        color: rgba(230, 230, 230, 0.78);
+        height: 30px;
+        padding: 0 10px;
+        border-radius: 9px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: #242424;
+        box-shadow: 0 4px 12px -4px rgba(0, 0, 0, 0.45);
+        color: rgba(235, 235, 235, 0.82);
         cursor: grab;
         outline: none;
         transition: border-color 120ms ease, background 120ms ease;
@@ -97,13 +97,15 @@
         color: rgba(29, 29, 29, 0.72);
       }
       .ball:hover {
-        border-color: rgba(255, 255, 255, 0.26);
+        background: #2c2c2c;
+        border-color: rgba(255, 255, 255, 0.2);
       }
       body.light .ball:hover {
+        background: #f5f5f5;
         border-color: rgba(0, 0, 0, 0.22);
       }
       .shell.alert .ball {
-        border-color: rgba(255, 138, 48, 0.5);
+        border-color: rgba(255, 138, 48, 0.42);
       }
       .shell.dragging .ball {
         opacity: 0.92;
@@ -128,18 +130,12 @@
         background: var(--bad);
       }
       .badge {
-        min-width: 15px;
-        height: 15px;
-        padding: 0 4px;
-        border-radius: 999px;
-        background: var(--accent);
-        color: #1b0e02;
-        font-size: 9.5px;
-        font-weight: 700;
-        font-variant-numeric: tabular-nums;
         display: flex;
         align-items: center;
-        justify-content: center;
+        color: var(--accent);
+        font-size: 10.5px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
       }
 
       /* ── 面板 ─────────────────────────────────────────────── */
