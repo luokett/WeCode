@@ -39,6 +39,7 @@ const QUIET_KEY = "wecode.monitor.quietMs";
 const POS_KEY = "wecode.monitor.ballPos";
 const MODEL_KEY = "wecode.monitor.model";
 const TASK_KEY = "wecode.monitor.taskId";
+const TASK_IDS_KEY = "wecode.monitor.taskIds";
 const AUTO_MAX_PER_HOUR = 2;
 const AUTO_MIN_GAP_MS = 10 * 60_000;
 const BALL_SIZE = 44;
@@ -111,17 +112,37 @@ export function MonitorBall({
   const { windowControllerService, zcodeTaskService } = useBaseWorkspaceServices();
   const policyConfig = useMemo(readDevPolicyConfig, []);
   // 小w 自己的对话不参与监控/催促，否则它会把自己当成待处理会话。
-  const [monitorTaskId, setMonitorTaskId] = useState<string>(() => {
+  // 旧会话可能已失效并重建，所以记录全部历史 id。
+  const [monitorTaskIds, setMonitorTaskIds] = useState<string[]>(() => {
     try {
-      return localStorage.getItem(TASK_KEY) ?? "";
+      const raw = localStorage.getItem(TASK_IDS_KEY);
+      const parsed: unknown = raw ? JSON.parse(raw) : [];
+      const ids = Array.isArray(parsed)
+        ? parsed.filter((value): value is string => typeof value === "string")
+        : [];
+      const current = localStorage.getItem(TASK_KEY);
+      if (current && !ids.includes(current)) ids.push(current);
+      return ids;
     } catch {
-      return "";
+      return [];
     }
   });
+  const rememberMonitorTask = useCallback((taskId: string) => {
+    setMonitorTaskIds((previous) => {
+      if (previous.includes(taskId)) return previous;
+      const next = [...previous, taskId];
+      try {
+        localStorage.setItem(TASK_IDS_KEY, JSON.stringify(next));
+      } catch {
+        // 存不住只影响重启后的过滤，不影响对话。
+      }
+      return next;
+    });
+  }, []);
   const facts = useMemo(
     () =>
       tasks
-        .filter((task) => task.taskId !== monitorTaskId)
+        .filter((task) => !monitorTaskIds.includes(task.taskId))
         .map((task) => {
         const activity = getTaskListRowActivity(task);
         return {
@@ -135,7 +156,7 @@ export function MonitorBall({
           ...(activity ? { activity } : {}),
         };
       }),
-    [monitorTaskId, tasks],
+    [monitorTaskIds, tasks],
   );
   const { suggestions, dismiss } = useMonitorSuggestions({ tasks: facts, config: policyConfig });
 
@@ -354,66 +375,96 @@ export function MonitorBall({
   // 附在问题后面，让回答有全局上下文。会话是真普通会话，用户可在主窗口继续追问。
   const askXiaow = useCallback(
     async (text: string) => {
+      const modelSelection = parseMonitorModelSelection(monitorModel) ?? defaultModelSelection;
+      const snapshot =
+        sessionViews.length > 0
+          ? sessionViews
+              .slice(0, 40)
+              .map((session) => {
+                const phase = session.pending
+                  ? "等用户回复"
+                  : session.phase === "running" || session.phase === "prewarming"
+                    ? "运行中"
+                    : session.phase === "error"
+                      ? "出错"
+                      : session.phase === "completedInterrupted"
+                        ? "已中断"
+                        : "空闲";
+                return `- ${session.title ?? session.sessionId}：${phase}，最近更新 ${describeAge(session.updatedAt)}`;
+              })
+              .join("\n")
+          : "- （当前没有会话）";
+      const content = [
+        text,
+        "",
+        "——",
+        "你是小w，负责统管本工作区所有会话。当前会话快照：",
+        snapshot,
+        "",
+        "回答时只做状态分析和建议，不要修改任何文件；需要执行操作时告诉我该在面板里点哪里。",
+      ].join("\n");
+
+      const createSession = async (): Promise<{
+        taskId: string;
+        traceId: ReturnType<typeof generateTraceId>;
+      }> => {
+        const created = await zcodeTaskService.createTask({
+          workspacePath,
+          ...(workspaceIdentity ? { workspaceIdentity } : {}),
+          ...(modelSelection ? { modelSelection } : {}),
+          // 无界面建会话：空 session 在首条输入 admission 内再持久化，避免留下空任务。
+          deferPersistenceUntilFirstPrompt: true,
+        });
+        try {
+          localStorage.setItem(TASK_KEY, created.taskId);
+        } catch {
+          // 存不住最多下次重建。
+        }
+        rememberMonitorTask(created.taskId);
+        return { taskId: created.taskId, traceId: created.traceId };
+      };
+
+      const send = async (
+        taskId: string,
+        traceId: ReturnType<typeof generateTraceId>,
+      ): Promise<void> => {
+        await zcodeTaskService.sendPrompt({
+          taskId,
+          traceId,
+          clientId: "monitor",
+          clientLabel: "monitor (chat)",
+          ...(modelSelection ? { modelSelection } : {}),
+          content,
+        });
+      };
+
       try {
         let taskId = "";
-        let firstTraceId: ReturnType<typeof generateTraceId> | null = null;
-        const modelSelection = parseMonitorModelSelection(monitorModel) ?? defaultModelSelection;
         try {
           taskId = localStorage.getItem(TASK_KEY) ?? "";
         } catch {
           taskId = "";
         }
+        let traceId: ReturnType<typeof generateTraceId> | undefined;
         if (taskId.length === 0 || !tasks.some((task) => task.taskId === taskId)) {
-          const created = await zcodeTaskService.createTask({
-            workspacePath,
-            ...(workspaceIdentity ? { workspaceIdentity } : {}),
-            ...(modelSelection ? { modelSelection } : {}),
-            // 无界面建会话：空 session 在首条输入 admission 内再持久化，避免留下空任务。
-            deferPersistenceUntilFirstPrompt: true,
-          });
+          const created = await createSession();
           taskId = created.taskId;
-          firstTraceId = created.traceId;
-          setMonitorTaskId(taskId);
-          try {
-            localStorage.setItem(TASK_KEY, taskId);
-          } catch {
-            // 存不住就每次新建，不影响提问。
-          }
+          traceId = created.traceId;
         }
-        const snapshot =
-          sessionViews.length > 0
-            ? sessionViews
-                .slice(0, 40)
-                .map((session) => {
-                  const phase = session.pending
-                    ? "等用户回复"
-                    : session.phase === "running" || session.phase === "prewarming"
-                      ? "运行中"
-                      : session.phase === "error"
-                        ? "出错"
-                        : session.phase === "completedInterrupted"
-                          ? "已中断"
-                          : "空闲";
-                  return `- ${session.title ?? session.sessionId}：${phase}，最近更新 ${describeAge(session.updatedAt)}`;
-                })
-                .join("\n")
-            : "- （当前没有会话）";
-        await zcodeTaskService.sendPrompt({
-          taskId,
-          traceId: firstTraceId ?? generateTraceId(taskId),
-          clientId: "monitor",
-          clientLabel: "monitor (chat)",
-          ...(modelSelection ? { modelSelection } : {}),
-          content: [
-            text,
-            "",
-            "——",
-            "你是小w，负责统管本工作区所有会话。当前会话快照：",
-            snapshot,
-            "",
-            "回答时只做状态分析和建议，不要修改任何文件；需要执行操作时告诉我该在面板里点哪里。",
-          ].join("\n"),
-        });
+        try {
+          await send(taskId, traceId ?? generateTraceId(taskId));
+        } catch (error) {
+          // 旧会话可能已被回收（sessionNotFound）：重建一次再发，避免小w 永久卡死。
+          if (!/sessionNotFound/i.test(String(error))) throw error;
+          try {
+            localStorage.removeItem(TASK_KEY);
+          } catch {
+            // ignore
+          }
+          const created = await createSession();
+          taskId = created.taskId;
+          await send(taskId, created.traceId);
+        }
         appendLog({ at: Date.now(), text: `小w 对话：${text.slice(0, 40)}`, tone: "auto" });
         onOpenSession?.(taskId);
       } catch (error) {
@@ -426,6 +477,7 @@ export function MonitorBall({
       defaultModelSelection,
       monitorModel,
       onOpenSession,
+      rememberMonitorTask,
       sessionViews,
       tasks,
       workspaceIdentity,
