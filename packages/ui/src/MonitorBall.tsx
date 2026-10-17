@@ -223,14 +223,35 @@ export function MonitorBall({
   }, [modelRead.state]);
 
   // 新建小w 会话时必须给完整 ModelSelection（含推理档位），否则模型调用会失败。
-  // 优先用户选的模型；没选就跟随 app 首选；再不济取列表第一项。
+  // 首选“最近一个真实会话用过的模型”（已证明可用），再退到 app 首选/列表第一项。
   const defaultModelSelection = useMemo(() => {
     if (modelRead.state.status !== "ready") return undefined;
-    const preferred = modelRead.state.view.preferredSelection;
+    const view = modelRead.state.view;
+    const recent = [...tasks]
+      .filter((task) => !monitorTaskIds.includes(task.taskId) && task.model !== undefined)
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    const modelSpec = recent?.model;
+    if (modelSpec?.includes("/")) {
+      const slash = modelSpec.indexOf("/");
+      const providerId = modelSpec.slice(0, slash);
+      const modelId = modelSpec.slice(slash + 1);
+      const model = view.providers
+        .find((provider) => provider.providerId === providerId)
+        ?.models.find((candidate) => candidate.modelId === modelId);
+      const levels = model?.config.optionSpecs.reasoningLevel.values ?? [];
+      const level =
+        recent?.thoughtLevel && levels.includes(recent.thoughtLevel)
+          ? recent.thoughtLevel
+          : levels[levels.length - 1];
+      if (level) {
+        return { providerId, modelId, options: { reasoningLevel: level } };
+      }
+    }
+    const preferred = view.preferredSelection;
     if (preferred?.options?.reasoningLevel) return preferred;
     const first = modelOptions[0];
     return first ? parseMonitorModelSelection(first.value) : undefined;
-  }, [modelOptions, modelRead.state]);
+  }, [modelOptions, modelRead.state, monitorTaskIds, tasks]);
 
   const [monitorModel, setMonitorModel] = useState<string>(() => {
     try {
