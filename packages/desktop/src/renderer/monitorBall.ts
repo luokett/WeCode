@@ -5,9 +5,8 @@
  * 它没有应用服务访问权——状态由主窗口渲染层经主进程转发，动作也转发回主窗口执行
  * （预加载暴露 `window.monitorBall`）。这样不需要第二个 host/CLI 进程。
  *
- * 视觉跟随主应用（深色 #161616 / 卡片 #2b2b2b / 主色 #ff8a30）；主题随状态推送。
- * 拖拽不在这里算位移：主进程轮询屏幕光标位置移动窗口（见 monitorBallWindow.ts），
- * 避免窗口移动导致光标离开窗口、mousemove 断流、拖拽半途卡死。
+ * 视觉是简约风：纯色圆 + 细描边 + 纯文字层级，只把 app 的 warning 橙留给“需要注意”。
+ * 拖拽不在这里算位移：主进程轮询屏幕光标位置移动窗口（见 monitorBallWindow.ts）。
  */
 
 interface MonitorSuggestionView {
@@ -66,49 +65,35 @@ let moved = false;
 let startScreenX = 0;
 let startScreenY = 0;
 
-const ICONS = {
-  play: `<svg width="9" height="9" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M2.4 1.4 8.6 5 2.4 8.6z"/></svg>`,
-  open: `<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 2H2.2v5.8h5.8V6"/><path d="M6.2 1.6h2.2v2.2"/><path d="M8.2 1.8 4.4 5.6"/></svg>`,
-  close: `<svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.2 2.2l5.6 5.6M7.8 2.2 2.2 7.8"/></svg>`,
-};
-
 root.innerHTML = `
   <div class="shell" id="shell">
     <div class="panel" id="panel" aria-hidden="true">
       <div class="head">
-        <span class="avatar" aria-hidden="true"><span class="ring"></span><span class="core">w</span></span>
-        <div class="head-text">
-          <div class="name">小w</div>
-          <div class="sub" id="sub"></div>
-        </div>
-        <button class="switch" id="autoBtn" type="button" role="switch" aria-checked="false">
-          <span>自动督促</span>
-          <span class="track"><span class="knob"></span></span>
+        <span class="name">小w</span>
+        <button class="auto" id="autoBtn" type="button" role="switch" aria-checked="false">
+          <span class="auto-dot"></span><span id="autoLabel">自动督促</span>
         </button>
-        <button class="icon-btn" id="closeBtn" type="button" aria-label="收起面板">×</button>
+        <button class="close" id="closeBtn" type="button" aria-label="收起面板">×</button>
       </div>
-      <div class="tiles" id="tiles"></div>
+      <div class="status" id="status"></div>
       <div class="modelbar">
-        <label for="modelSel">小w 的模型</label>
+        <label for="modelSel">模型</label>
         <select id="modelSel"></select>
       </div>
       <div class="body" id="body">
         <div class="suggestions" id="suggestions"></div>
-        <div class="section-head" id="sectionHead"><span>会话</span><span id="sectionCount"></span></div>
+        <div class="section-head"><span>会话</span><span id="sectionCount"></span></div>
         <div class="list" id="list"></div>
         <div class="empty" id="empty">
-          <div class="radar" aria-hidden="true"><span></span><span></span><span></span><i>w</i></div>
           <p class="empty-title">还没有会话</p>
           <p class="empty-sub">开一个任务后，小w 会在这里统揽进度。<br />中断、出错且无人等待的会话会主动提醒。</p>
         </div>
         <div class="log" id="log"></div>
       </div>
-      <div class="foot">只处理中断 / 出错且无人等待的会话 · 拖动小球可移位</div>
+      <div class="foot">拖动小球可移位</div>
     </div>
     <button class="ball" id="ball" type="button" aria-label="小w 全局监控">
-      <span class="ring" aria-hidden="true"></span>
-      <span class="glow" aria-hidden="true"></span>
-      <span class="core"><span class="glyph">w</span></span>
+      <span class="core">w</span>
       <span class="dot" id="dot"></span>
       <span class="badge" id="badge" style="display: none"></span>
     </button>
@@ -120,14 +105,14 @@ const panel = document.getElementById("panel")!;
 const ball = document.getElementById("ball")!;
 const badge = document.getElementById("badge")!;
 const dot = document.getElementById("dot")!;
-const sub = document.getElementById("sub")!;
-const tiles = document.getElementById("tiles")!;
+const status = document.getElementById("status")!;
 const suggestionsEl = document.getElementById("suggestions")!;
 const sectionCount = document.getElementById("sectionCount")!;
 const list = document.getElementById("list")!;
 const empty = document.getElementById("empty")!;
 const logEl = document.getElementById("log")!;
 const autoBtn = document.getElementById("autoBtn") as HTMLButtonElement;
+const autoLabel = document.getElementById("autoLabel")!;
 const modelSel = document.getElementById("modelSel") as HTMLSelectElement;
 
 function clock(at: number): string {
@@ -163,21 +148,14 @@ function render(): void {
   const o = state.overview;
   const count = state.suggestions.length;
 
-  sub.textContent = `全局监控 · ${o.total} 个会话`;
-  tiles.innerHTML = [
-    { label: "运行", value: o.running, tone: "run" },
-    { label: "等用户", value: o.waiting, tone: "wait" },
-    { label: "中断", value: o.interrupted, tone: "warn" },
-    { label: "出错", value: o.failed, tone: "bad" },
-  ]
-    .map(
-      (item) =>
-        `<div class="tile ${item.tone}${item.value > 0 ? " live" : ""}"><b>${item.value}</b><span>${item.label}</span></div>`,
-    )
-    .join("");
+  status.innerHTML =
+    `<b>${o.total}</b> 个会话 · 运行 <b>${o.running}</b> · 等用户 <b>${o.waiting}</b> · ` +
+    `<span class="${o.interrupted > 0 ? "warn" : ""}">中断 <b>${o.interrupted}</b></span> · ` +
+    `<span class="${o.failed > 0 ? "bad" : ""}">出错 <b>${o.failed}</b></span>`;
 
   autoBtn.classList.toggle("on", state.auto);
   autoBtn.setAttribute("aria-checked", String(state.auto));
+  autoLabel.textContent = state.auto ? "自动督促 · 开" : "自动督促 · 关";
 
   const options = [`<option value="">跟随当前会话</option>`]
     .concat(
@@ -194,24 +172,28 @@ function render(): void {
   shell.classList.toggle("alert", count > 0);
   dot.className = `dot${o.failed > 0 ? " bad" : count > 0 ? " warn" : ""}`;
 
-  // 需要处理的会话：卡片置顶
   suggestionsEl.style.display = count > 0 ? "flex" : "none";
-  suggestionsEl.innerHTML = state.suggestions
-    .map(
-      (item) => `
-      <div class="card" data-session="${encodeURIComponent(item.sessionId)}">
-        <div class="card-title">${escapeHtml(item.title ?? item.sessionId)}</div>
-        <div class="card-ev">${escapeHtml(item.evidence)}</div>
-        <div class="actions">
-          <button class="btn primary" data-act="nudge" type="button">${ICONS.play}立即催跑</button>
-          <button class="btn" data-act="open" type="button">${ICONS.open}打开</button>
-          <button class="btn ghost" data-act="dismiss" type="button" aria-label="忽略">${ICONS.close}忽略</button>
-        </div>
-      </div>`,
-    )
-    .join("");
+  suggestionsEl.innerHTML =
+    count > 0
+      ? `<div class="sug-head"><span>需要处理</span>${
+          count > 1 ? `<button class="link" data-act="nudge-all" type="button">全部催跑</button>` : ""
+        }</div>` +
+        state.suggestions
+          .map(
+            (item) => `
+        <div class="card" data-session="${encodeURIComponent(item.sessionId)}">
+          <div class="card-title">${escapeHtml(item.title ?? item.sessionId)}</div>
+          <div class="card-ev">${escapeHtml(item.evidence)}</div>
+          <div class="actions">
+            <button class="link primary" data-act="nudge" type="button">立即催跑</button>
+            <button class="link" data-act="open" type="button">打开</button>
+            <button class="link subtle" data-act="dismiss" type="button">忽略</button>
+          </div>
+        </div>`,
+          )
+          .join("")
+      : "";
 
-  // 全部会话
   list.innerHTML = state.sessions
     .map((session) => {
       const phase = phaseOf(session);
@@ -223,8 +205,8 @@ function render(): void {
       </div>`;
     })
     .join("");
-  sectionCount.textContent = state.sessions.length > 0 ? `${state.sessions.length} 个` : "";
-  empty.style.display = state.sessions.length === 0 ? "flex" : "none";
+  sectionCount.textContent = state.sessions.length > 0 ? `${state.sessions.length}` : "";
+  empty.style.display = state.sessions.length === 0 ? "block" : "none";
 
   logEl.style.display = state.log.length > 0 ? "block" : "none";
   logEl.innerHTML =

@@ -6,8 +6,35 @@
  *
  * 它不启动自己的 host/CLI：状态由主窗口渲染层经 main 转发，动作也原路转发回去执行。
  */
-import { ipcMain, screen } from "electron";
+import { app, ipcMain, screen } from "electron";
 import type { BrowserWindow, Rectangle } from "electron";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+/** 悬浮球位置跨启动记忆（只存 x/y，损坏或越界都回落到默认位置）。 */
+function readStoredPosition(): { x: number; y: number } | null {
+  try {
+    const raw = JSON.parse(
+      readFileSync(join(app.getPath("userData"), "monitor-ball-position.json"), "utf8"),
+    ) as Partial<{ x: number; y: number }>;
+    if (typeof raw.x !== "number" || typeof raw.y !== "number") return null;
+    if (!Number.isFinite(raw.x) || !Number.isFinite(raw.y)) return null;
+    return { x: Math.round(raw.x), y: Math.round(raw.y) };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredPosition(x: number, y: number): void {
+  try {
+    writeFileSync(
+      join(app.getPath("userData"), "monitor-ball-position.json"),
+      JSON.stringify({ x: Math.round(x), y: Math.round(y) }),
+    );
+  } catch {
+    // 位置记忆失败不影响使用。
+  }
+}
 
 // 球本身 56px，窗口四周留 12px 透明边：辉光、角标、投影都需要窗口内的空间，
 // 否则会被窗口边界裁成方块（透明窗口的"裁剪"是硬切，非常显眼）。
@@ -44,8 +71,20 @@ export interface CreateMonitorBallWindowDeps {
 export function createMonitorBallWindow(
   deps: CreateMonitorBallWindowDeps,
 ): MonitorBallWindowHandle {
-  const startX = Math.round(deps.workArea.x + (deps.workArea.width - COLLAPSED.width) / 2);
-  const startY = deps.workArea.y + 4;
+  // 上次拖动的位置优先；窗口被拔掉/分辨率变化时夹回当前显示器工作区。
+  const stored = readStoredPosition();
+  const defaultX = Math.round(deps.workArea.x + (deps.workArea.width - COLLAPSED.width) / 2);
+  const defaultY = deps.workArea.y + 4;
+  let startX = defaultX;
+  let startY = defaultY;
+  if (stored) {
+    const area = screen.getDisplayNearestPoint({
+      x: stored.x + Math.round(COLLAPSED.width / 2),
+      y: stored.y + Math.round(COLLAPSED.height / 2),
+    }).workArea;
+    startX = Math.min(Math.max(area.x, stored.x), Math.max(area.x, area.x + area.width - COLLAPSED.width));
+    startY = Math.min(Math.max(area.y, stored.y), Math.max(area.y, area.y + area.height - COLLAPSED.height));
+  }
   const win = new deps.BrowserWindow({
     x: startX,
     y: startY,
@@ -122,6 +161,7 @@ export function createMonitorBallWindow(
   } | null = null;
 
   const stopDrag = (): void => {
+    const shouldPersist = dragOrigin?.moved === true;
     if (dragTimer) {
       clearInterval(dragTimer);
       dragTimer = null;
@@ -131,6 +171,10 @@ export function createMonitorBallWindow(
       dragGuard = null;
     }
     dragOrigin = null;
+    if (shouldPersist && !win.isDestroyed()) {
+      const bounds = win.getBounds();
+      writeStoredPosition(bounds.x, bounds.y);
+    }
   };
 
   const tickDrag = (): void => {

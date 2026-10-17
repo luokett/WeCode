@@ -325,13 +325,23 @@ export function MonitorBall({
         chooseMonitorModel(action.value);
         return;
       }
+      if (action.type === "nudge-all") {
+        void (async () => {
+          let ok = 0;
+          for (const suggestion of suggestions) {
+            if (await nudge(suggestion, true)) ok += 1;
+          }
+          if (ok > 0) toast(`小w：已提醒 ${ok} 个会话`);
+        })();
+        return;
+      }
       const target = suggestions.find((suggestion) => suggestion.sessionId === action.sessionId);
       if (!target) return;
       if (action.type === "nudge") manualNudge(target);
       else if (action.type === "dismiss") dismiss(target);
       else if (action.type === "open") onOpenSession?.(target.sessionId);
     });
-  }, [chooseMonitorModel, desktopBall, dismiss, manualNudge, onOpenSession, suggestions, toggleAuto]);
+  }, [chooseMonitorModel, desktopBall, dismiss, manualNudge, nudge, onOpenSession, suggestions, toggleAuto]);
 
   useEffect(() => {
     if (!auto || !windowControllerService) return;
