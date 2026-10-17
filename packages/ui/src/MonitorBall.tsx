@@ -14,6 +14,10 @@ import { useMonitorSuggestions } from "@/hooks/useMonitorSuggestions.js";
 import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
 import { buildRegistryModelSelectGroups } from "@/lib/modelSelectionGroups.js";
 import { buildAutoNudgePrompt, type MonitorSuggestion } from "@/lib/monitorSuggestions.js";
+import {
+  filterModelSelectionViewForWeCode,
+  syncWeCodeGatewayModels,
+} from "@/lib/wecodeZGateProvision.js";
 import { decodeCustomModelValue } from "@/lib/zcodeCustomModelValue.js";
 import { getTaskListRowActivity } from "@/v4/taskListRowActivity.js";
 
@@ -110,7 +114,12 @@ export function MonitorBall({
   workspaceIdentity?: string;
   onOpenSession?: (taskId: string) => void;
 }) {
-  const { windowControllerService, zcodeTaskService } = useBaseWorkspaceServices();
+  const {
+    windowControllerService,
+    zcodeTaskService,
+    providerSettingsService,
+    zgateService,
+  } = useBaseWorkspaceServices();
   const policyConfig = useMemo(readDevPolicyConfig, []);
   // 小w 自己的对话不参与监控/催促，否则它会把自己当成待处理会话。
   // 旧会话可能已失效并重建，所以记录全部历史 id。
@@ -205,23 +214,49 @@ export function MonitorBall({
 
   // ── 小w 自己的模型（与普通会话同一套列表/过滤）────────────────
   const modelRead = useModelSelectionView(workspacePath, null, workspaceIdentity);
+  // 和普通会话一样：按 WeCode 网关清单过滤模型，并在挂载/窗口聚焦时同步网关新增模型。
+  const [gatewayTick, setGatewayTick] = useState(0);
+  const runWeCodeGatewaySync = useCallback(
+    (force: boolean) => {
+      void syncWeCodeGatewayModels({ zgateService, providerSettingsService, force })
+        .then((result) => {
+          if (result.synced) setGatewayTick((value) => value + 1);
+        })
+        .catch(() => undefined);
+    },
+    [providerSettingsService, zgateService],
+  );
+  useEffect(() => {
+    runWeCodeGatewaySync(false);
+  }, [runWeCodeGatewaySync]);
+  useEffect(() => {
+    const onFocus = () => runWeCodeGatewaySync(false);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [runWeCodeGatewaySync]);
+
+  const modelView = useMemo(() => {
+    if (modelRead.state.status !== "ready") return null;
+    void gatewayTick;
+    return filterModelSelectionViewForWeCode(modelRead.state.view);
+  }, [gatewayTick, modelRead.state]);
+
   const modelOptions = useMemo(() => {
-    if (modelRead.state.status !== "ready") return [];
+    if (!modelView) return [];
     // 直接复用普通会话的模型分组构建器：同样的 provider/api 过滤、同样的模型集合。
-    return buildRegistryModelSelectGroups(ZCODE_AGENT_PROVIDER, modelRead.state.view).flatMap(
-      (group) =>
-        group.items.flatMap((item) => {
-          const decoded = decodeCustomModelValue(item.value);
-          if (!decoded?.providerId || !decoded.modelName) return [];
-          return [
-            {
-              value: `${decoded.providerId}/${decoded.modelName}`,
-              label: `${group.label}/${item.name}`,
-            },
-          ];
-        }),
+    return buildRegistryModelSelectGroups(ZCODE_AGENT_PROVIDER, modelView).flatMap((group) =>
+      group.items.flatMap((item) => {
+        const decoded = decodeCustomModelValue(item.value);
+        if (!decoded?.providerId || !decoded.modelName) return [];
+        return [
+          {
+            value: `${decoded.providerId}/${decoded.modelName}`,
+            label: `${group.label}/${item.name}`,
+          },
+        ];
+      }),
     );
-  }, [modelRead.state]);
+  }, [modelView]);
 
   // 最近一个真实会话用过的模型（已证明可用），用来兜底默认值和推理档位。
   const recentModelTask = useMemo(
@@ -235,8 +270,8 @@ export function MonitorBall({
   // 完整 ModelSelection = 模型 + 推理档位（协议强制要求档位）。
   const resolveSelectionForModel = useCallback(
     (providerId: string, modelId: string, preferredLevel?: string): ModelSelection | undefined => {
-      if (modelRead.state.status !== "ready") return undefined;
-      const model = modelRead.state.view.providers
+      if (!modelView) return undefined;
+      const model = modelView.providers
         .find((provider) => provider.providerId === providerId)
         ?.models.find((candidate) => candidate.modelId === modelId);
       const levels = model?.config.optionSpecs.reasoningLevel.values ?? [];
@@ -246,12 +281,12 @@ export function MonitorBall({
           : levels[levels.length - 1];
       return level ? { providerId, modelId, options: { reasoningLevel: level } } : undefined;
     },
-    [modelRead.state],
+    [modelView],
   );
 
   // 没选模型时：跟随最近成功会话的模型；再退到 app 首选/列表第一项。
   const defaultModelSelection = useMemo(() => {
-    if (modelRead.state.status !== "ready") return undefined;
+    if (!modelView) return undefined;
     const recentParts = recentModelTask?.model ? splitModelValue(recentModelTask.model) : null;
     if (recentParts) {
       const selection = resolveSelectionForModel(
@@ -261,13 +296,13 @@ export function MonitorBall({
       );
       if (selection) return selection;
     }
-    const preferred = modelRead.state.view.preferredSelection;
+    const preferred = modelView.preferredSelection;
     if (preferred?.options?.reasoningLevel) return preferred;
     const first = modelOptions[0];
     if (!first) return undefined;
     const parts = splitModelValue(first.value);
     return parts ? resolveSelectionForModel(parts.providerId, parts.modelId) : undefined;
-  }, [modelOptions, modelRead.state, recentModelTask, resolveSelectionForModel]);
+  }, [modelOptions, modelView, recentModelTask, resolveSelectionForModel]);
 
   const [monitorModel, setMonitorModel] = useState<string>(() => {
     try {
