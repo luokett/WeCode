@@ -121,7 +121,7 @@ import { SidebarBottomActivity } from "@/sidebar-activity/SidebarBottomActivity.
 import { WorkspacePinnedTasksSection } from "@/WorkspacePinnedTasksSection.js";
 import { WorkspaceTimelineTasksSection } from "@/WorkspaceTimelineTasksSection.js";
 import { WorkspaceGroupedTasksSection } from "@/WorkspaceGroupedTasksSection.js";
-import { MonitorSuggestionStrip } from "@/MonitorSuggestionStrip.js";
+import { MonitorBall } from "@/MonitorBall.js";
 import { StickyGroupHeaderSlot } from "@/workspace-grouped-tasks/sticky-group-header-slot.js";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 import { useWebRemoteControlFeatureEnabled } from "@/WebRemoteControlFeatureProvider.js";
@@ -1616,9 +1616,9 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                 />
               ) : null}
               <div className="flex min-h-0 flex-col gap-3 px-2">
-                {/* 监控条：挂在"当前布局"真正渲染任务列表的容器顶部（grouped/archived/web-remote 三种视图共用）。
-                    数据源就是侧栏自己的 workspaceTaskLists（带 sessions-index 的 live phase）。 */}
-                <MonitorSuggestionStrip
+                {/* 监控悬浮球：常驻右下角，点开是对话框；自动督促在这里判定与投递。
+                    数据源是"项目 + 会话"全部工作区的任务列表（带 sessions-index live phase）。 */}
+                <MonitorBall
                   tasks={monitorTasks}
                   onOpenSession={(taskId) => onSelectTask(workspacePath, taskId, workspaceIdentity)}
                 />

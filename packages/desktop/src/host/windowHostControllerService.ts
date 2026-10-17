@@ -1,6 +1,7 @@
 /* eslint-disable max-lines -- Controller source 聚合、路由、订阅与生命周期属于同一个 Host 边界。 */
 import { Emitter } from "@zcode/rpc";
 import type { ZCodeTaskMeta } from "@zcode/shared";
+import { generateTraceId } from "@zcode/shared";
 import type {
   ControllerSubscribeParams,
   WindowHostControllerTaskRow,
@@ -282,6 +283,9 @@ export function createWindowHostControllerRuntime(options: {
       case "resume":
         // open/resume 的 Controller 职责是验证唯一 source；conversation 随后仍走 scoped facade。
         break;
+      case "send-prompt":
+        // 在 mutateTask 入口已拦截并直接投递；走到这里说明绕过了入口，明确拒绝而不是静默丢弃。
+        throw new Error("send-prompt 必须经 mutateTask 投递");
       default: {
         const exhaustive: never = mutation;
         throw new Error(`未知 Controller mutation: ${String(exhaustive)}`);
@@ -623,6 +627,26 @@ export function createWindowHostControllerRuntime(options: {
         return deleted === true;
       },
       async mutateTask({ address, mutation }) {
+        // 发送消息不是"投影变更"：它会在目标会话里开启一个新 turn，因此不进 projection。
+        if (mutation.kind === "send-prompt") {
+          const target = options.resolveSource({
+            workspacePath: address.workspacePath,
+            ...(address.workspaceIdentity ? { workspaceIdentity: address.workspaceIdentity } : {}),
+          });
+          if (!target?.taskService) {
+            throw new Error("目标会话不在线，无法投递消息");
+          }
+          await target.taskService.sendPrompt({
+            taskId: address.taskId,
+            ...(address.remoteSessionId ? { remoteSessionId: address.remoteSessionId } : {}),
+            traceId: generateTraceId(address.taskId),
+            content: mutation.content,
+            clientId: "monitor",
+            ...(mutation.clientLabel ? { clientLabel: mutation.clientLabel } : {}),
+          });
+          // 投递后列表状态会由会话事件自行刷新，这里不必强制 refresh。
+          return null;
+        }
         await projection.mutate(address, mutation as WindowHostControllerMutation);
         const resolved = options.resolveSource({
           workspacePath: address.workspacePath,

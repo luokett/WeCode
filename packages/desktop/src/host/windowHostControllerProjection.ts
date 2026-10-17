@@ -49,16 +49,11 @@ export interface WindowHostControllerSessionOverlay {
   activity?: NonNullable<WindowHostControllerTaskRow["activity"]>;
 }
 
+// 变更类型以 services 的公共契约为准（UI 与 host 必须同一张表，否则渲染层发得出、
+// host 侧接不住）。host 内部只额外补 delete-archived-batch 这一种批处理入口。
 export type WindowHostControllerMutation =
-  | { kind: "pin"; pinned: boolean }
-  | { kind: "archive"; archived: boolean }
-  | { kind: "delete" }
-  | { kind: "delete-archived" }
-  | { kind: "delete-archived-batch"; taskIds: string[] }
-  | { kind: "mark-read"; expectedUnreadAt?: number }
-  | { kind: "mark-unread" }
-  | { kind: "open" }
-  | { kind: "resume" };
+  | import("@zcode/services").WindowHostControllerMutation
+  | { kind: "delete-archived-batch"; taskIds: string[] };
 
 export type WindowHostControllerMutationResult = void | boolean | ZCodeArchivedTaskDeletionResult;
 

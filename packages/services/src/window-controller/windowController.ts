@@ -28,7 +28,13 @@ export type WindowHostControllerMutation =
   | { kind: "mark-read"; expectedUnreadAt?: number }
   | { kind: "mark-unread" }
   | { kind: "open" }
-  | { kind: "resume" };
+  | { kind: "resume" }
+  /**
+   * 向某个会话投递一条消息（监控催跑）。它会在目标会话里**开启一个新 turn**，
+   * 因此调用方必须把"这不是用户"的声明写进 content 本身（运行时无法把它变成 synthetic
+   * 消息，冒充风险只能靠文本契约消除）。
+   */
+  | { kind: "send-prompt"; content: string; clientLabel?: string };
 
 export type WindowHostControllerTaskListItem = ZCodeTaskListItem & {
   remoteSessionId?: string;

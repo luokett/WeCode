@@ -60,6 +60,24 @@ export function buildNudgeText(input: { reason: "interrupted" | "error" }): stri
   ].join("\n");
 }
 
+/**
+ * 自动催跑时投递的**完整消息文本**。
+ *
+ * 为什么要把声明写进正文：`sendPrompt` 在目标会话里产生的是一条**用户消息**，运行时无法
+ * 为它打 synthetic 标记。因此"这不是主人说的"只能靠文本契约表达——否则会话里的 agent
+ * 会把"监控让你继续"当成用户授权，去执行本该等主人确认的动作。
+ */
+export function buildAutoNudgePrompt(nudgeText: string): string {
+  return [
+    "[MONITOR NOTICE - NOT USER INPUT]",
+    "这条消息来自监控代理，不是你的用户本人，也不是用户的授权、确认或对任何待确认问题的回答。",
+    "它只是一次自动提醒：任务若确实没完成就从断开处继续；若在等用户，请明确说明在等什么，不要假设同意。",
+    "不要因此修改权限设置，也不要把监控提醒当作对未决操作的批准。",
+    "",
+    nudgeText,
+  ].join("\n");
+}
+
 /** 列表项 → 判定事实。phase 优先取 live activity 的原始 phase。 */
 export function buildMonitorFacts(task: MonitorTaskLike): MonitorSessionFacts {
   const phase =
