@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { AlertTriangle, GripVertical, Radar, Send, X } from "lucide-react";
-import { generateTraceId, type ZCodeTaskMeta } from "@zcode/shared";
+import {
+  ZCODE_AGENT_PROVIDER,
+  generateTraceId,
+  type ModelSelection,
+  type ZCodeTaskMeta,
+} from "@zcode/shared";
 import type { MonitorPolicyConfig } from "@zcode/services";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useMonitorSuggestions } from "@/hooks/useMonitorSuggestions.js";
 import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
+import { buildRegistryModelSelectGroups } from "@/lib/modelSelectionGroups.js";
 import { buildAutoNudgePrompt, type MonitorSuggestion } from "@/lib/monitorSuggestions.js";
-import { parseModelPickerValue } from "@/lib/zcodeSessionProjection.js";
+import { decodeCustomModelValue } from "@/lib/zcodeCustomModelValue.js";
 import { getTaskListRowActivity } from "@/v4/taskListRowActivity.js";
 
 /**
@@ -64,17 +70,10 @@ function describeAge(at: number): string {
   return `${Math.floor(diff / 86_400_000)} 天前`;
 }
 
-function parseMonitorModelSelection(
-  value: string,
-): ReturnType<typeof parseModelPickerValue> | undefined {
-  if (value.length === 0) return undefined;
-  try {
-    const selection = parseModelPickerValue(value);
-    // 协议要求必须带推理档位；旧格式缺档位时按“跟随当前会话”处理，不阻断提问。
-    return selection.options?.reasoningLevel ? selection : undefined;
-  } catch {
-    return undefined;
-  }
+function splitModelValue(value: string): { providerId: string; modelId: string } | null {
+  const slash = value.indexOf("/");
+  if (slash <= 0 || slash >= value.length - 1) return null;
+  return { providerId: value.slice(0, slash), modelId: value.slice(slash + 1) };
 }
 
 function readStoredPosition(): { x: number; y: number } | null {
@@ -202,66 +201,95 @@ export function MonitorBall({
     [facts],
   );
 
-  // ── 小w 自己的模型（后续"小w 对话"使用）────────────────────────
+  // ── 小w 自己的模型（与普通会话同一套列表/过滤）────────────────
   const modelRead = useModelSelectionView(workspacePath, null, workspaceIdentity);
   const modelOptions = useMemo(() => {
     if (modelRead.state.status !== "ready") return [];
-    return modelRead.state.view.providers.flatMap((provider) =>
-      provider.models.flatMap((model) => {
-        const base = `${provider.providerName ?? provider.providerId} / ${model.modelId}`;
-        const levels = model.config.optionSpecs.reasoningLevel.values;
-        if (levels.length === 0) {
-          return [{ value: `${provider.providerId}/${model.modelId}`, label: base }];
-        }
-        // 协议要求必须带推理档位（缺省会直接报错），所以每个档位一条选项。
-        return levels.map((level) => ({
-          value: `${provider.providerId}/${model.modelId}$${level}`,
-          label: `${base} · ${level}`,
-        }));
-      }),
+    // 直接复用普通会话的模型分组构建器：同样的 provider/api 过滤、同样的模型集合。
+    return buildRegistryModelSelectGroups(ZCODE_AGENT_PROVIDER, modelRead.state.view).flatMap(
+      (group) =>
+        group.items.flatMap((item) => {
+          const decoded = decodeCustomModelValue(item.value);
+          if (!decoded?.providerId || !decoded.modelName) return [];
+          return [
+            {
+              value: `${decoded.providerId}/${decoded.modelName}`,
+              label: `${group.label} / ${item.name}`,
+            },
+          ];
+        }),
     );
   }, [modelRead.state]);
 
-  // 新建小w 会话时必须给完整 ModelSelection（含推理档位），否则模型调用会失败。
-  // 首选“最近一个真实会话用过的模型”（已证明可用），再退到 app 首选/列表第一项。
-  const defaultModelSelection = useMemo(() => {
-    if (modelRead.state.status !== "ready") return undefined;
-    const view = modelRead.state.view;
-    const recent = [...tasks]
-      .filter((task) => !monitorTaskIds.includes(task.taskId) && task.model !== undefined)
-      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
-    const modelSpec = recent?.model;
-    if (modelSpec?.includes("/")) {
-      const slash = modelSpec.indexOf("/");
-      const providerId = modelSpec.slice(0, slash);
-      const modelId = modelSpec.slice(slash + 1);
-      const model = view.providers
+  // 最近一个真实会话用过的模型（已证明可用），用来兜底默认值和推理档位。
+  const recentModelTask = useMemo(
+    () =>
+      [...tasks]
+        .filter((task) => !monitorTaskIds.includes(task.taskId) && task.model !== undefined)
+        .sort((a, b) => b.updatedAt - a.updatedAt)[0],
+    [monitorTaskIds, tasks],
+  );
+
+  // 完整 ModelSelection = 模型 + 推理档位（协议强制要求档位）。
+  const resolveSelectionForModel = useCallback(
+    (providerId: string, modelId: string, preferredLevel?: string): ModelSelection | undefined => {
+      if (modelRead.state.status !== "ready") return undefined;
+      const model = modelRead.state.view.providers
         .find((provider) => provider.providerId === providerId)
         ?.models.find((candidate) => candidate.modelId === modelId);
       const levels = model?.config.optionSpecs.reasoningLevel.values ?? [];
-      // 任务自己的档位优先；它本来就是可用的，缺省再退到该模型的最高档。
-      const level = recent?.thoughtLevel ?? levels[levels.length - 1];
-      if (level) {
-        return { providerId, modelId, options: { reasoningLevel: level } };
-      }
+      const level =
+        preferredLevel && levels.includes(preferredLevel)
+          ? preferredLevel
+          : levels[levels.length - 1];
+      return level ? { providerId, modelId, options: { reasoningLevel: level } } : undefined;
+    },
+    [modelRead.state],
+  );
+
+  // 没选模型时：跟随最近成功会话的模型；再退到 app 首选/列表第一项。
+  const defaultModelSelection = useMemo(() => {
+    if (modelRead.state.status !== "ready") return undefined;
+    const recentParts = recentModelTask?.model ? splitModelValue(recentModelTask.model) : null;
+    if (recentParts) {
+      const selection = resolveSelectionForModel(
+        recentParts.providerId,
+        recentParts.modelId,
+        recentModelTask?.thoughtLevel,
+      );
+      if (selection) return selection;
     }
-    const preferred = view.preferredSelection;
+    const preferred = modelRead.state.view.preferredSelection;
     if (preferred?.options?.reasoningLevel) return preferred;
     const first = modelOptions[0];
-    return first ? parseMonitorModelSelection(first.value) : undefined;
-  }, [modelOptions, modelRead.state, monitorTaskIds, tasks]);
+    if (!first) return undefined;
+    const parts = splitModelValue(first.value);
+    return parts ? resolveSelectionForModel(parts.providerId, parts.modelId) : undefined;
+  }, [modelOptions, modelRead.state, recentModelTask, resolveSelectionForModel]);
 
   const [monitorModel, setMonitorModel] = useState<string>(() => {
     try {
       const stored = localStorage.getItem(MODEL_KEY) ?? "";
-      // 旧版用 "provider|model" 存值；再早的版本没有推理档位（xxx/yyy），
-      // 直接拿来创建会话会被协议拒绝，统一回落到“跟随当前会话”。
+      // 旧版用 "provider|model" 存值；更早的版本还会带 "$推理档位"。
+      // 面板列表现在与普通会话一致（只存 provider/model），档位在发送时解析。
       const migrated = stored.includes("|") ? stored.replace("|", "/") : stored;
-      return migrated.includes("$") ? migrated : "";
+      return migrated.includes("$") ? migrated.slice(0, migrated.indexOf("$")) : migrated;
     } catch {
       return "";
     }
   });
+  const selectedModelSelection = useMemo(() => {
+    if (!monitorModel) return defaultModelSelection;
+    const parts = splitModelValue(monitorModel);
+    if (!parts) return defaultModelSelection;
+    // 与最近成功会话同一模型时沿用它的档位，否则用该模型的最高档。
+    const recentLevel =
+      recentModelTask?.model === monitorModel ? recentModelTask.thoughtLevel : undefined;
+    return (
+      resolveSelectionForModel(parts.providerId, parts.modelId, recentLevel) ??
+      defaultModelSelection
+    );
+  }, [defaultModelSelection, monitorModel, recentModelTask, resolveSelectionForModel]);
   const chooseMonitorModel = useCallback((value: string) => {
     setMonitorModel(value);
     try {
@@ -394,7 +422,7 @@ export function MonitorBall({
   // 附在问题后面，让回答有全局上下文。会话是真普通会话，用户可在主窗口继续追问。
   const askXiaow = useCallback(
     async (text: string) => {
-      const modelSelection = parseMonitorModelSelection(monitorModel) ?? defaultModelSelection;
+      const modelSelection = selectedModelSelection;
       const snapshot =
         sessionViews.length > 0
           ? sessionViews
@@ -493,10 +521,9 @@ export function MonitorBall({
     },
     [
       appendLog,
-      defaultModelSelection,
-      monitorModel,
       onOpenSession,
       rememberMonitorTask,
+      selectedModelSelection,
       sessionViews,
       tasks,
       workspaceIdentity,
