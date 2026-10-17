@@ -1,41 +1,61 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Radar, Send, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { AlertTriangle, GripVertical, Radar, Send, X } from "lucide-react";
 import type { ZCodeTaskMeta } from "@zcode/shared";
 import type { MonitorPolicyConfig } from "@zcode/services";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useMonitorSuggestions } from "@/hooks/useMonitorSuggestions.js";
+import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
 import { buildAutoNudgePrompt, type MonitorSuggestion } from "@/lib/monitorSuggestions.js";
 import { getTaskListRowActivity } from "@/v4/taskListRowActivity.js";
 
 /**
- * 监控悬浮球（A+ 期）：应用内常驻，点开是对话框；可在开启后**自动督促**。
+ * 小 w —— 应用内的全局替身（悬浮球 + 对话框）。
  *
- * 自动督促怎么做到的：渲染层没有"给别的会话发消息"的通道，这次补了一条
- * `windowControllerService.mutateTask({ kind: "send-prompt" })` → host 侧
- * `taskService.sendPrompt`。因为 sendPrompt 产生的是**用户消息**，运行时无法给它打
- * synthetic（monitor）标记，所以投递文本自带 "[MONITOR NOTICE - NOT USER INPUT]" 声明，
- * 明确"不是用户、不是授权、不许据此提权"——这是这套自动化能安全运行的前提。
+ * 能做什么：
+ * - 看到**所有工作区**的会话状态（running / 等待用户 / 中断 / 出错 / 完成）；
+ * - 判定"疑似中断/出错且无人等待"的会话，可手动或自动投递催跑；
+ * - 有自己的模型选择（后续"小w 对话"用），可拖动、位置记忆。
  *
- * 自动督促的三道闸门：
- *   1) 只处理规则判定为"疑似中断/出错"的建议（等用户 / 运行中 / 归档一律不碰）
- *   2) 同一会话每小时最多 2 次自动催跑，且两次之间至少间隔 10 分钟
- *   3) 主人可随时关掉总开关（localStorage 持久化）
+ * 自动督促怎么投递：`mutateTask({ kind: "send-prompt" })` → host `taskService.sendPrompt`。
+ * 因为 sendPrompt 产生的是**用户消息**，运行时无法打 synthetic(monitor) 标记，所以投递文本
+ * 自带 "[MONITOR NOTICE - NOT USER INPUT]" 声明——这是自动化能安全运行的前提。
+ *
+ * 自动督促的三道闸门：只碰中断/出错的会话；每会话每小时 ≤2 次、间隔 ≥10 分钟；总开关默认关。
  */
 
-const AUTO_STORAGE_KEY = "wecode.monitor.auto";
+const AUTO_KEY = "wecode.monitor.auto";
+const QUIET_KEY = "wecode.monitor.quietMs";
+const POS_KEY = "wecode.monitor.ballPos";
+const MODEL_KEY = "wecode.monitor.model";
 const AUTO_MAX_PER_HOUR = 2;
 const AUTO_MIN_GAP_MS = 10 * 60_000;
+const BALL_SIZE = 44;
 
 function readDevPolicyConfig(): MonitorPolicyConfig | undefined {
   try {
-    const raw = localStorage.getItem("wecode.monitor.quietMs");
+    const raw = localStorage.getItem(QUIET_KEY);
     if (raw === null) return undefined;
     const quietMs = Number(raw);
     return Number.isFinite(quietMs) && quietMs >= 0 ? { quietMs } : undefined;
   } catch {
     return undefined;
+  }
+}
+
+function readStoredPosition(): { x: number; y: number } | null {
+  try {
+    const raw = localStorage.getItem(POS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
+    if (typeof parsed.x !== "number" || typeof parsed.y !== "number") return null;
+    return {
+      x: Math.min(Math.max(8, parsed.x), Math.max(8, window.innerWidth - BALL_SIZE - 8)),
+      y: Math.min(Math.max(8, parsed.y), Math.max(8, window.innerHeight - BALL_SIZE - 8)),
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -47,9 +67,13 @@ interface MonitorLogEntry {
 
 export function MonitorBall({
   tasks,
+  workspacePath,
+  workspaceIdentity,
   onOpenSession,
 }: {
   tasks: readonly ZCodeTaskMeta[];
+  workspacePath: string;
+  workspaceIdentity?: string;
   onOpenSession?: (taskId: string) => void;
 }) {
   const { windowControllerService } = useBaseWorkspaceServices();
@@ -73,10 +97,59 @@ export function MonitorBall({
   );
   const { suggestions, dismiss } = useMonitorSuggestions({ tasks: facts, config: policyConfig });
 
+  // ── 全局概览（"统领全局"的可见形态）──────────────────────────────
+  const overview = useMemo(() => {
+    let running = 0;
+    let waiting = 0;
+    let failed = 0;
+    let interrupted = 0;
+    for (const fact of facts) {
+      const phase = fact.activity?.phase ?? "";
+      const pending =
+        fact.pendingInteraction != null ||
+        (Array.isArray(fact.activity?.pendingInteractions) &&
+          fact.activity.pendingInteractions.length > 0);
+      if (pending) waiting += 1;
+      else if (phase === "running" || phase === "prewarming") running += 1;
+      else if (phase === "error") failed += 1;
+      else if (phase === "completedInterrupted") interrupted += 1;
+    }
+    return { total: facts.length, running, waiting, failed, interrupted };
+  }, [facts]);
+
+  // ── 小w 自己的模型（后续"小w 对话"使用）────────────────────────
+  const modelRead = useModelSelectionView(workspacePath, null, workspaceIdentity, undefined, {
+    selection: null,
+  });
+  const modelOptions = useMemo(() => {
+    if (modelRead.state.status !== "ready") return [];
+    return modelRead.state.view.providers.flatMap((provider) =>
+      provider.models.map((model) => ({
+        value: `${provider.providerId}|${model.modelId}`,
+        label: `${provider.providerName ?? provider.providerId} / ${model.modelId}`,
+      })),
+    );
+  }, [modelRead.state]);
+  const [monitorModel, setMonitorModel] = useState<string>(() => {
+    try {
+      return localStorage.getItem(MODEL_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const chooseMonitorModel = useCallback((value: string) => {
+    setMonitorModel(value);
+    try {
+      localStorage.setItem(MODEL_KEY, value);
+    } catch {
+      // 忽略存储失败：本次会话内仍然生效
+    }
+  }, []);
+
   const [open, setOpen] = useState(false);
   const [auto, setAuto] = useState(() => {
     try {
-      return localStorage.getItem(AUTO_STORAGE_KEY) === "1";
+      return localStorage.getItem(AUTO_KEY) === "1";
     } catch {
       return false;
     }
@@ -84,13 +157,61 @@ export function MonitorBall({
   const [log, setLog] = useState<MonitorLogEntry[]>([]);
   const nudgedAtRef = useRef(new Map<string, number[]>());
 
+  // ── 拖动：位置持久化，拖动结束不算点击 ─────────────────────────
+  const [pos, setPos] = useState(readStoredPosition);
+  const dragRef = useRef<{ dx: number; dy: number; startX: number; startY: number; moved: boolean } | null>(
+    null,
+  );
+  const onPointerDown = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const rect = event.currentTarget.getBoundingClientRect();
+    dragRef.current = {
+      dx: event.clientX - rect.left,
+      dy: event.clientY - rect.top,
+      startX: event.clientX,
+      startY: event.clientY,
+      moved: false,
+    };
+  }, []);
+  const onPointerMove = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 4) drag.moved = true;
+    const x = Math.min(Math.max(8, event.clientX - drag.dx), window.innerWidth - BALL_SIZE - 8);
+    const y = Math.min(Math.max(8, event.clientY - drag.dy), window.innerHeight - BALL_SIZE - 8);
+    setPos({ x: Math.round(x), y: Math.round(y) });
+  }, []);
+  const onPointerUp = useCallback(
+    (event: ReactPointerEvent<HTMLButtonElement>) => {
+      const drag = dragRef.current;
+      dragRef.current = null;
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+      if (!drag) return;
+      if (drag.moved) {
+        setPos((current) => {
+          if (current) {
+            try {
+              localStorage.setItem(POS_KEY, JSON.stringify(current));
+            } catch {
+              // 忽略
+            }
+          }
+          return current;
+        });
+      } else {
+        setOpen((current) => !current);
+      }
+    },
+    [],
+  );
+
   const toggleAuto = useCallback(() => {
     setAuto((current) => {
       const next = !current;
       try {
-        localStorage.setItem(AUTO_STORAGE_KEY, next ? "1" : "0");
+        localStorage.setItem(AUTO_KEY, next ? "1" : "0");
       } catch {
-        // 忽略存储失败：本次会话内仍然生效
+        // 忽略
       }
       return next;
     });
@@ -100,7 +221,6 @@ export function MonitorBall({
     setLog((current) => [entry, ...current].slice(0, 20));
   }, []);
 
-  /** 手动/自动共用：把一条建议投递到目标会话 */
   const nudge = useCallback(
     async (suggestion: MonitorSuggestion, manual: boolean): Promise<boolean> => {
       if (!windowControllerService) return false;
@@ -112,9 +232,7 @@ export function MonitorBall({
         await windowControllerService.mutateTask({
           address: {
             workspacePath: suggestion.workspacePath,
-            ...(suggestion.workspaceIdentity
-              ? { workspaceIdentity: suggestion.workspaceIdentity }
-              : {}),
+            ...(suggestion.workspaceIdentity ? { workspaceIdentity: suggestion.workspaceIdentity } : {}),
             taskId: suggestion.sessionId,
           },
           mutation: {
@@ -130,11 +248,7 @@ export function MonitorBall({
         });
         return true;
       } catch (error) {
-        appendLog({
-          at: Date.now(),
-          text: `催跑失败：${String(error).slice(0, 100)}`,
-          tone: "error",
-        });
+        appendLog({ at: Date.now(), text: `催跑失败：${String(error).slice(0, 100)}`, tone: "error" });
         return false;
       }
     },
@@ -144,13 +258,12 @@ export function MonitorBall({
   const manualNudge = useCallback(
     (suggestion: MonitorSuggestion) => {
       void nudge(suggestion, true).then((ok) => {
-        if (ok) toast("已提醒该会话继续");
+        if (ok) toast("小w：已提醒该会话继续");
       });
     },
     [nudge],
   );
 
-  // 自动督促：到点、有额度、有间隔，才投递
   useEffect(() => {
     if (!auto || !windowControllerService) return;
     const now = Date.now();
@@ -168,21 +281,33 @@ export function MonitorBall({
   }, [auto, nudge, suggestions, windowControllerService]);
 
   const count = suggestions.length;
+  const anchoredByDrag = pos !== null;
 
   return (
     <>
       {open ? (
         <div
-          className="fixed bottom-24 right-6 z-50 flex max-h-[70vh] w-[380px] flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl"
+          className="fixed z-50 flex max-h-[70vh] w-[380px] flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl"
+          style={
+            anchoredByDrag
+              ? { left: Math.max(8, Math.min(pos.x, window.innerWidth - 396)), top: Math.max(8, pos.y - 420) }
+              : { right: 24, bottom: 96 }
+          }
           data-testid="monitor-panel"
         >
           <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-            <Radar className="size-4 text-warning" />
-            <span className="text-ui-base font-medium">监控</span>
-            <span className="text-ui-caption text-foreground-subtle">{count} 待处理</span>
+            <span className="flex size-6 items-center justify-center rounded-full bg-warning/15 text-ui-caption font-semibold text-warning">
+              小w
+            </span>
+            <div className="min-w-0">
+              <p className="text-ui-base font-medium leading-tight">小w · 全局监控</p>
+              <p className="truncate text-ui-caption text-foreground-subtle">
+                {overview.total} 个会话 · 运行 {overview.running} · 等用户 {overview.waiting} · 中断 {overview.interrupted} · 出错 {overview.failed}
+              </p>
+            </div>
             <button
               type="button"
-              className={`ml-auto rounded-full px-2 py-0.5 text-ui-caption ${auto ? "bg-warning/20 text-warning" : "bg-surface-hover text-foreground-subtle"}`}
+              className={`ml-auto shrink-0 rounded-full px-2 py-0.5 text-ui-caption ${auto ? "bg-warning/20 text-warning" : "bg-surface-hover text-foreground-subtle"}`}
               onClick={toggleAuto}
               data-testid="monitor-auto-toggle"
             >
@@ -193,15 +318,36 @@ export function MonitorBall({
             </Button>
           </div>
 
+          <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
+            <span className="shrink-0 text-ui-caption text-foreground-subtle">小w 的模型</span>
+            <select
+              className="min-w-0 flex-1 truncate rounded border border-border bg-background px-1.5 py-0.5 text-ui-caption"
+              value={monitorModel}
+              onChange={(event) => chooseMonitorModel(event.target.value)}
+              data-testid="monitor-model-select"
+            >
+              <option value="">跟随当前会话</option>
+              {modelOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
             {count === 0 ? (
               <p className="py-6 text-center text-ui-caption text-foreground-subtle">
-                没有需要关注的会话。中断、出错且静默超过阈值时会出现在这里。
+                小w 正在看着全部会话。中断、出错且无人等待的会话会出现在这里。
               </p>
             ) : (
               <ul className="space-y-2">
                 {suggestions.map((suggestion) => (
-                  <li key={suggestion.sessionId} className="rounded-lg border border-border px-2 py-1.5" data-testid="monitor-suggestion-row">
+                  <li
+                    key={suggestion.sessionId}
+                    className="rounded-lg border border-border px-2 py-1.5"
+                    data-testid="monitor-suggestion-row"
+                  >
                     <p className="truncate text-ui-base text-foreground">{suggestion.title ?? suggestion.sessionId}</p>
                     <p className="mt-0.5 text-ui-caption text-foreground-subtle">{suggestion.evidence}</p>
                     <div className="mt-1.5 flex items-center gap-1">
@@ -223,10 +369,13 @@ export function MonitorBall({
 
             {log.length > 0 ? (
               <div className="mt-3 border-t border-border pt-2">
-                <p className="text-ui-caption font-medium text-foreground-subtle">最近动作</p>
+                <p className="text-ui-caption font-medium text-foreground-subtle">小w 最近动作</p>
                 <ul className="mt-1 space-y-1">
                   {log.map((entry) => (
-                    <li key={`${entry.at}-${entry.text}`} className={`text-ui-caption ${entry.tone === "error" ? "text-destructive" : "text-foreground-subtle"}`}>
+                    <li
+                      key={`${entry.at}-${entry.text}`}
+                      className={`text-ui-caption ${entry.tone === "error" ? "text-destructive" : "text-foreground-subtle"}`}
+                    >
                       {new Date(entry.at).toLocaleTimeString()} · {entry.text}
                     </li>
                   ))}
@@ -236,23 +385,31 @@ export function MonitorBall({
           </div>
 
           <div className="border-t border-border px-3 py-1.5 text-ui-caption text-foreground-subtle">
-            自动督促只处理"中断/出错且无人等待"的会话；每会话每小时最多 {AUTO_MAX_PER_HOUR} 次。
+            只处理"中断/出错且无人等待"的会话；每会话每小时最多 {AUTO_MAX_PER_HOUR} 次。按住小球可拖动位置。
           </div>
         </div>
       ) : null}
 
       <button
         type="button"
-        className="fixed bottom-6 right-6 z-50 flex size-11 items-center justify-center rounded-full border border-border bg-background shadow-xl hover:bg-surface-hover"
-        onClick={() => setOpen((current) => !current)}
-        aria-label="监控"
+        className={`fixed z-50 flex size-11 items-center justify-center rounded-full border border-border bg-background shadow-xl hover:bg-surface-hover ${anchoredByDrag ? "" : "bottom-6 right-6"}`}
+        style={anchoredByDrag ? { left: pos.x, top: pos.y } : undefined}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        aria-label="小w（拖动可移动位置，点击打开监控）"
         data-testid="monitor-ball"
       >
         {count > 0 ? (
           <AlertTriangle className="size-5 text-warning" />
         ) : (
-          <Radar className="size-5 text-foreground-subtle" />
+          <span className="flex flex-col items-center gap-0.5">
+            <Radar className="size-4 text-foreground-subtle" />
+            <span className="text-[8px] font-semibold leading-none text-foreground-subtle">小w</span>
+          </span>
         )}
+        <GripVertical className="absolute -bottom-0.5 right-0.5 size-2.5 text-foreground-subtle/40" aria-hidden />
         {count > 0 ? (
           <span className="absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-warning text-[9px] font-semibold text-warning-foreground">
             {count > 9 ? "9+" : count}

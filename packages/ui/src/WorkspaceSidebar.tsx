@@ -1620,6 +1620,8 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                     数据源是"项目 + 会话"全部工作区的任务列表（带 sessions-index live phase）。 */}
                 <MonitorBall
                   tasks={monitorTasks}
+                  workspacePath={workspacePath}
+                  {...(workspaceIdentity ? { workspaceIdentity } : {})}
                   onOpenSession={(taskId) => onSelectTask(workspacePath, taskId, workspaceIdentity)}
                 />
                 {webRemoteControlWorkspaceSwitcher &&
