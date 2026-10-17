@@ -125,6 +125,28 @@ export function MonitorBall({
     return { total: facts.length, running, waiting, failed, interrupted };
   }, [facts]);
 
+  // 桌面面板的会话列表：按最近更新排序，最多 40 条。
+  const sessionViews = useMemo(
+    () =>
+      facts
+        .map((fact) => {
+          const pending =
+            fact.pendingInteraction != null ||
+            (Array.isArray(fact.activity?.pendingInteractions) &&
+              fact.activity.pendingInteractions.length > 0);
+          return {
+            sessionId: fact.taskId,
+            ...(fact.title ? { title: fact.title } : {}),
+            phase: fact.activity?.phase ?? "",
+            pending,
+            updatedAt: fact.updatedAt,
+          };
+        })
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, 40),
+    [facts],
+  );
+
   // ── 小w 自己的模型（后续"小w 对话"使用）────────────────────────
   const modelRead = useModelSelectionView(workspacePath, null, workspaceIdentity, undefined, {
     selection: null,
@@ -283,6 +305,7 @@ export function MonitorBall({
         evidence: suggestion.evidence,
         nudgeText: suggestion.nudgeText,
       })),
+      sessions: sessionViews,
       overview,
       auto,
       models: modelOptions,
@@ -290,7 +313,7 @@ export function MonitorBall({
       theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
       log,
     });
-  }, [auto, desktopBall, log, modelOptions, monitorModel, overview, suggestions]);
+  }, [auto, desktopBall, log, modelOptions, monitorModel, overview, sessionViews, suggestions]);
   useEffect(() => {
     if (!desktopBall) return;
     return desktopBall.onAction((action) => {

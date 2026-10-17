@@ -20,7 +20,8 @@ const CHANNELS = {
   state: "monitor-ball:state",
   action: "monitor-ball:action",
   actionForward: "monitor-ball:action-forward",
-  drag: "monitor-ball:drag",
+  dragStart: "monitor-ball:drag-start",
+  dragEnd: "monitor-ball:drag-end",
   expand: "monitor-ball:expand",
 } as const;
 
@@ -104,16 +105,53 @@ export function createMonitorBallWindow(
     };
   };
 
-  const moveBy = (dx: number, dy: number): void => {
-    if (win.isDestroyed()) return;
+  /**
+   * 拖拽由主进程轮询光标驱动，而不是渲染层 pointermove。
+   * 原因：窗口移动会改变光标相对窗口的坐标；一旦某一帧窗口落后，
+   * 光标就离开窗口，Windows 不再派发 mousemove，窗口永远追不上（表现为拖一半断掉）。
+   * 主进程直接读屏幕光标位置，天然自愈。
+   */
+  let dragTimer: NodeJS.Timeout | null = null;
+  let dragGuard: NodeJS.Timeout | null = null;
+  let dragOrigin: {
+    offsetX: number;
+    offsetY: number;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null = null;
+
+  const stopDrag = (): void => {
+    if (dragTimer) {
+      clearInterval(dragTimer);
+      dragTimer = null;
+    }
+    if (dragGuard) {
+      clearTimeout(dragGuard);
+      dragGuard = null;
+    }
+    dragOrigin = null;
+  };
+
+  const tickDrag = (): void => {
+    if (!dragOrigin || win.isDestroyed()) {
+      stopDrag();
+      return;
+    }
+    const cursor = screen.getCursorScreenPoint();
+    // 4px 以内视为点击，避免按下时的手抖把球挪走。
+    if (!dragOrigin.moved) {
+      if (Math.hypot(cursor.x - dragOrigin.startX, cursor.y - dragOrigin.startY) < 4) return;
+      dragOrigin.moved = true;
+    }
     const bounds = win.getBounds();
     const next = clampToWorkArea(
-      bounds.x + Math.round(dx),
-      bounds.y + Math.round(dy),
+      cursor.x - dragOrigin.offsetX,
+      cursor.y - dragOrigin.offsetY,
       bounds.width,
       bounds.height,
     );
-    win.setPosition(next.x, next.y);
+    if (next.x !== bounds.x || next.y !== bounds.y) win.setPosition(next.x, next.y);
   };
 
   const setExpanded = (next: boolean): void => {
@@ -137,9 +175,27 @@ export function createMonitorBallWindow(
     if (!win.isDestroyed()) win.webContents.send(CHANNELS.state, state);
   });
   ipcMain.on(CHANNELS.action, (_event, action: unknown) => deps.forwardAction(action));
-  ipcMain.on(CHANNELS.drag, (_event, delta: { dx?: unknown; dy?: unknown }) => {
-    if (typeof delta?.dx === "number" && typeof delta?.dy === "number") moveBy(delta.dx, delta.dy);
+  ipcMain.on(CHANNELS.dragStart, () => {
+    if (win.isDestroyed()) return;
+    stopDrag();
+    const cursor = screen.getCursorScreenPoint();
+    const bounds = win.getBounds();
+    dragOrigin = {
+      offsetX: cursor.x - bounds.x,
+      offsetY: cursor.y - bounds.y,
+      startX: cursor.x,
+      startY: cursor.y,
+      moved: false,
+    };
+    // 16ms ≈ 60Hz；setInterval 不受渲染层 rAF/后台节流影响。
+    dragTimer = setInterval(tickDrag, 16);
+    dragTimer.unref?.();
+    // 若 pointerup 因任何原因没送达，30s 后自动停，避免球自己跑。
+    dragGuard = setTimeout(stopDrag, 30_000);
+    dragGuard.unref?.();
   });
+  ipcMain.on(CHANNELS.dragEnd, () => stopDrag());
+  win.once("closed", stopDrag);
   ipcMain.on(CHANNELS.expand, (_event, value: unknown) => setExpanded(value === true));
 
   return {

@@ -269,7 +269,8 @@ contextBridge.exposeInMainWorld("monitorBall", {
     return () => ipcRenderer.removeListener("monitor-ball:state", handler);
   },
   action: (action: unknown) => ipcRenderer.send("monitor-ball:action", action),
-  drag: (dx: number, dy: number) => ipcRenderer.send("monitor-ball:drag", { dx, dy }),
+  dragStart: () => ipcRenderer.send("monitor-ball:drag-start"),
+  dragEnd: () => ipcRenderer.send("monitor-ball:drag-end"),
   setExpanded: (expanded: boolean) => ipcRenderer.send("monitor-ball:expand", expanded),
   pushState: (state: unknown) => ipcRenderer.send("monitor-ball:push-state", state),
   onAction: (callback: (action: unknown) => void) => {

@@ -5,8 +5,9 @@
  * 它没有应用服务访问权——状态由主窗口渲染层经主进程转发，动作也转发回主窗口执行
  * （预加载暴露 `window.monitorBall`）。这样不需要第二个 host/CLI 进程。
  *
- * 视觉上跟随主应用（深色 #161616 / 卡片 #2b2b2b / 主色 #ff8a30），
- * 不另起一套配色；主题由主窗口随状态一起推送。
+ * 视觉跟随主应用（深色 #161616 / 卡片 #2b2b2b / 主色 #ff8a30）；主题随状态推送。
+ * 拖拽不在这里算位移：主进程轮询屏幕光标位置移动窗口（见 monitorBallWindow.ts），
+ * 避免窗口移动导致光标离开窗口、mousemove 断流、拖拽半途卡死。
  */
 
 interface MonitorSuggestionView {
@@ -16,8 +17,17 @@ interface MonitorSuggestionView {
   nudgeText: string;
 }
 
+interface MonitorSessionView {
+  sessionId: string;
+  title?: string;
+  phase: string;
+  pending?: boolean;
+  updatedAt: number;
+}
+
 interface MonitorStateView {
   suggestions: MonitorSuggestionView[];
+  sessions: MonitorSessionView[];
   overview: { total: number; running: number; waiting: number; interrupted: number; failed: number };
   auto: boolean;
   models: { value: string; label: string }[];
@@ -32,7 +42,8 @@ declare global {
       ready(): void;
       onState(callback: (state: MonitorStateView) => void): () => void;
       action(action: Record<string, unknown>): void;
-      drag(dx: number, dy: number): void;
+      dragStart(): void;
+      dragEnd(): void;
       setExpanded(expanded: boolean): void;
     };
   }
@@ -42,6 +53,7 @@ const api = window.monitorBall;
 const root = document.getElementById("root")!;
 let state: MonitorStateView = {
   suggestions: [],
+  sessions: [],
   overview: { total: 0, running: 0, waiting: 0, interrupted: 0, failed: 0 },
   auto: false,
   models: [],
@@ -50,9 +62,9 @@ let state: MonitorStateView = {
 };
 let expanded = false;
 let dragging = false;
-let lastX = 0;
-let lastY = 0;
 let moved = false;
+let startX = 0;
+let startY = 0;
 
 const ICONS = {
   play: `<svg width="9" height="9" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M2.4 1.4 8.6 5 2.4 8.6z"/></svg>`,
@@ -64,36 +76,39 @@ root.innerHTML = `
   <div class="shell" id="shell">
     <div class="panel" id="panel" aria-hidden="true">
       <div class="head">
-        <span class="orb-mini" aria-hidden="true">w</span>
+        <span class="avatar" aria-hidden="true"><span class="ring"></span><span class="core">w</span></span>
         <div class="head-text">
-          <div class="name">小w<span class="sub">全局监控</span></div>
-          <div class="stats" id="stats"></div>
+          <div class="name">小w</div>
+          <div class="sub" id="sub"></div>
         </div>
-        <span class="grow"></span>
         <button class="switch" id="autoBtn" type="button" role="switch" aria-checked="false">
           <span>自动督促</span>
           <span class="track"><span class="knob"></span></span>
         </button>
         <button class="icon-btn" id="closeBtn" type="button" aria-label="收起面板">×</button>
       </div>
+      <div class="tiles" id="tiles"></div>
       <div class="modelbar">
         <label for="modelSel">小w 的模型</label>
         <select id="modelSel"></select>
       </div>
       <div class="body" id="body">
+        <div class="suggestions" id="suggestions"></div>
+        <div class="section-head" id="sectionHead"><span>会话</span><span id="sectionCount"></span></div>
+        <div class="list" id="list"></div>
         <div class="empty" id="empty">
           <div class="radar" aria-hidden="true"><span></span><span></span><span></span><i>w</i></div>
-          <p class="empty-title">一切正常</p>
-          <p class="empty-sub">小w 正在看着全部会话。<br />中断、出错且无人等待的会话会出现在这里。</p>
+          <p class="empty-title">还没有会话</p>
+          <p class="empty-sub">开一个任务后，小w 会在这里统揽进度。<br />中断、出错且无人等待的会话会主动提醒。</p>
         </div>
-        <div class="list" id="list"></div>
         <div class="log" id="log"></div>
       </div>
       <div class="foot">只处理中断 / 出错且无人等待的会话 · 拖动小球可移位</div>
     </div>
     <button class="ball" id="ball" type="button" aria-label="小w 全局监控">
-      <span class="halo" aria-hidden="true"></span>
-      <span class="orb"><span class="orb-glyph">w</span></span>
+      <span class="ring" aria-hidden="true"></span>
+      <span class="glow" aria-hidden="true"></span>
+      <span class="core"><span class="glyph">w</span></span>
       <span class="dot" id="dot"></span>
       <span class="badge" id="badge" style="display: none"></span>
     </button>
@@ -105,9 +120,12 @@ const panel = document.getElementById("panel")!;
 const ball = document.getElementById("ball")!;
 const badge = document.getElementById("badge")!;
 const dot = document.getElementById("dot")!;
-const stats = document.getElementById("stats")!;
-const empty = document.getElementById("empty")!;
+const sub = document.getElementById("sub")!;
+const tiles = document.getElementById("tiles")!;
+const suggestionsEl = document.getElementById("suggestions")!;
+const sectionCount = document.getElementById("sectionCount")!;
 const list = document.getElementById("list")!;
+const empty = document.getElementById("empty")!;
 const logEl = document.getElementById("log")!;
 const autoBtn = document.getElementById("autoBtn") as HTMLButtonElement;
 const modelSel = document.getElementById("modelSel") as HTMLSelectElement;
@@ -116,12 +134,37 @@ function clock(at: number): string {
   return new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 }
 
+function relativeTime(at: number): string {
+  const diff = Date.now() - at;
+  if (!Number.isFinite(diff) || diff < 0) return "";
+  if (diff < 60_000) return "刚刚";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
+  return `${Math.floor(diff / 86_400_000)} 天前`;
+}
+
+function phaseOf(session: MonitorSessionView): { tone: string; label: string } {
+  if (session.pending) return { tone: "wait", label: "等你回复" };
+  switch (session.phase) {
+    case "running":
+    case "prewarming":
+      return { tone: "run", label: "运行中" };
+    case "error":
+      return { tone: "bad", label: "出错" };
+    case "completedInterrupted":
+      return { tone: "warn", label: "已中断" };
+    default:
+      return { tone: "idle", label: relativeTime(session.updatedAt) };
+  }
+}
+
 function render(): void {
   document.body.classList.toggle("light", state.theme === "light");
-  const count = state.suggestions.length;
   const o = state.overview;
+  const count = state.suggestions.length;
 
-  stats.innerHTML = [
+  sub.textContent = `全局监控 · ${o.total} 个会话`;
+  tiles.innerHTML = [
     { label: "运行", value: o.running, tone: "run" },
     { label: "等用户", value: o.waiting, tone: "wait" },
     { label: "中断", value: o.interrupted, tone: "warn" },
@@ -129,7 +172,7 @@ function render(): void {
   ]
     .map(
       (item) =>
-        `<span class="stat ${item.tone}${item.value > 0 ? " live" : ""}"><i></i>${item.label} <b>${item.value}</b></span>`,
+        `<div class="tile ${item.tone}${item.value > 0 ? " live" : ""}"><b>${item.value}</b><span>${item.label}</span></div>`,
     )
     .join("");
 
@@ -151,43 +194,51 @@ function render(): void {
   shell.classList.toggle("alert", count > 0);
   dot.className = `dot${o.failed > 0 ? " bad" : count > 0 ? " warn" : ""}`;
 
-  empty.style.display = count === 0 ? "flex" : "none";
-  list.style.display = count === 0 ? "none" : "flex";
-  list.innerHTML = state.suggestions
+  // 需要处理的会话：卡片置顶
+  suggestionsEl.style.display = count > 0 ? "flex" : "none";
+  suggestionsEl.innerHTML = state.suggestions
     .map(
       (item) => `
-    <div class="card" data-session="${encodeURIComponent(item.sessionId)}">
-      <div class="card-title">${escapeHtml(item.title ?? item.sessionId)}</div>
-      <div class="card-ev">${escapeHtml(item.evidence)}</div>
-      <div class="actions">
-        <button class="btn primary" data-act="nudge" type="button">${ICONS.play}立即催跑</button>
-        <button class="btn" data-act="open" type="button">${ICONS.open}打开</button>
-        <button class="btn ghost" data-act="dismiss" type="button" aria-label="忽略">${ICONS.close}忽略</button>
-      </div>
-    </div>`,
+      <div class="card" data-session="${encodeURIComponent(item.sessionId)}">
+        <div class="card-title">${escapeHtml(item.title ?? item.sessionId)}</div>
+        <div class="card-ev">${escapeHtml(item.evidence)}</div>
+        <div class="actions">
+          <button class="btn primary" data-act="nudge" type="button">${ICONS.play}立即催跑</button>
+          <button class="btn" data-act="open" type="button">${ICONS.open}打开</button>
+          <button class="btn ghost" data-act="dismiss" type="button" aria-label="忽略">${ICONS.close}忽略</button>
+        </div>
+      </div>`,
     )
     .join("");
 
-  if (count > 0) {
-    // 有建议时把“最近动作”放在列表下方，避免和卡片抢注意力。
-    logEl.innerHTML = state.log.length > 0 ? renderLog(state.log.slice(0, 5)) : "";
-  } else {
-    logEl.innerHTML = state.log.length > 0 ? renderLog(state.log.slice(0, 6)) : "";
-  }
-  logEl.style.display = state.log.length > 0 ? "block" : "none";
-}
+  // 全部会话
+  list.innerHTML = state.sessions
+    .map((session) => {
+      const phase = phaseOf(session);
+      return `
+      <div class="row-session" data-session="${encodeURIComponent(session.sessionId)}" role="button" tabindex="0">
+        <span class="row-dot ${phase.tone}"></span>
+        <span class="row-title">${escapeHtml(session.title ?? session.sessionId)}</span>
+        <span class="row-meta ${phase.tone}">${phase.label}</span>
+      </div>`;
+    })
+    .join("");
+  sectionCount.textContent = state.sessions.length > 0 ? `${state.sessions.length} 个` : "";
+  empty.style.display = state.sessions.length === 0 ? "flex" : "none";
 
-function renderLog(entries: MonitorStateView["log"]): string {
-  return `
-    <div class="log-head">最近动作</div>
-    ${entries
-      .map(
-        (entry) => `
-      <div class="log-entry${entry.tone === "error" ? " error" : ""}">
-        <time>${clock(entry.at)}</time><span>${escapeHtml(entry.text)}</span>
-      </div>`,
-      )
-      .join("")}`;
+  logEl.style.display = state.log.length > 0 ? "block" : "none";
+  logEl.innerHTML =
+    state.log.length > 0
+      ? `<div class="log-head">最近动作</div>${state.log
+          .slice(0, 5)
+          .map(
+            (entry) => `
+        <div class="log-entry${entry.tone === "error" ? " error" : ""}">
+          <time>${clock(entry.at)}</time><span>${escapeHtml(entry.text)}</span>
+        </div>`,
+          )
+          .join("")}`
+      : "";
 }
 
 function escapeHtml(value: string): string {
@@ -202,11 +253,18 @@ function setExpanded(next: boolean): void {
 }
 
 document.getElementById("body")!.addEventListener("click", (event) => {
-  const target = (event.target as HTMLElement).closest("button[data-act]") as HTMLButtonElement | null;
-  if (!target) return;
-  const holder = target.closest(".card") as HTMLElement | null;
-  const sessionId = holder?.dataset.session ? decodeURIComponent(holder.dataset.session) : undefined;
-  api?.action({ type: target.dataset.act, sessionId });
+  const target = event.target as HTMLElement;
+  const button = target.closest("button[data-act]") as HTMLButtonElement | null;
+  if (button) {
+    const holder = button.closest("[data-session]") as HTMLElement | null;
+    const sessionId = holder?.dataset.session ? decodeURIComponent(holder.dataset.session) : undefined;
+    api?.action({ type: button.dataset.act, sessionId });
+    return;
+  }
+  const row = target.closest(".row-session") as HTMLElement | null;
+  if (row?.dataset.session) {
+    api?.action({ type: "open", sessionId: decodeURIComponent(row.dataset.session) });
+  }
 });
 
 autoBtn.addEventListener("click", (event) => {
@@ -224,71 +282,33 @@ document.getElementById("closeBtn")!.addEventListener("click", (event) => {
   setExpanded(false);
 });
 
-// 拖动小球（移动的是整个窗口）；位移不足 4px 视为点击。
-// 位移按 rAF 合并后再 IPC：pointermove 频率可达 200Hz，逐个 setPosition
-// 会让 Windows 窗口管理器过载（卡顿 + 残影）。
-let rafId = 0;
-let accumX = 0;
-let accumY = 0;
-let startX = 0;
-let startY = 0;
-
-function flushDrag(): void {
-  rafId = 0;
-  const stepX = Math.round(accumX);
-  const stepY = Math.round(accumY);
-  accumX -= stepX;
-  accumY -= stepY;
-  if (stepX !== 0 || stepY !== 0) api?.drag(stepX, stepY);
-}
-
+// 拖动小球：位移由主进程按屏幕光标计算；这里只负责起止和点击判定。
 ball.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
   dragging = true;
   moved = false;
   startX = event.clientX;
   startY = event.clientY;
-  lastX = event.clientX;
-  lastY = event.clientY;
-  accumX = 0;
-  accumY = 0;
   ball.setPointerCapture(event.pointerId);
+  api?.dragStart();
 });
 ball.addEventListener("pointermove", (event) => {
-  if (!dragging) return;
-  if (!moved) {
-    if (Math.hypot(event.clientX - startX, event.clientY - startY) < 4) return;
-    moved = true;
-    // 面板展开时窗口是 416x620，拖动整块透明区域会成倍放大重绘/残影；拖动前先收起。
-    if (expanded) setExpanded(false);
-    shell.classList.add("dragging");
-  }
-  // 用 clientX/clientY（窗口内坐标）算增量，不用 screenX/screenY：
-  // 窗口本身会被 moveBy 移走，screenX 等于“窗口位置 + clientX”，
-  // 每帧会把自己移动的距离再算一遍，拖拽会越拖越快。
-  accumX += event.clientX - lastX;
-  accumY += event.clientY - lastY;
-  lastX = event.clientX;
-  lastY = event.clientY;
-  if (!rafId) rafId = requestAnimationFrame(flushDrag);
+  if (!dragging || moved) return;
+  if (Math.hypot(event.clientX - startX, event.clientY - startY) < 4) return;
+  moved = true;
+  shell.classList.add("dragging");
 });
 ball.addEventListener("pointerup", (event) => {
   dragging = false;
   shell.classList.remove("dragging");
   ball.releasePointerCapture?.(event.pointerId);
-  if (rafId) {
-    cancelAnimationFrame(rafId);
-    rafId = 0;
-  }
-  if (moved) flushDrag();
-  else setExpanded(!expanded);
+  api?.dragEnd();
+  if (!moved) setExpanded(!expanded);
 });
 ball.addEventListener("pointercancel", () => {
   dragging = false;
   shell.classList.remove("dragging");
-  if (rafId) {
-    cancelAnimationFrame(rafId);
-    rafId = 0;
-  }
+  api?.dragEnd();
 });
 
 api?.onState((next) => {
