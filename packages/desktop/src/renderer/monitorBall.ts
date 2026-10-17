@@ -142,18 +142,21 @@ document.getElementById("closeBtn")!.addEventListener("click", (event) => {
 ball.addEventListener("pointerdown", (event) => {
   dragging = true;
   moved = false;
-  lastX = event.screenX;
-  lastY = event.screenY;
+  lastX = event.clientX;
+  lastY = event.clientY;
   ball.setPointerCapture(event.pointerId);
 });
 ball.addEventListener("pointermove", (event) => {
   if (!dragging) return;
-  const dx = event.screenX - lastX;
-  const dy = event.screenY - lastY;
+  // 用 clientX/clientY（窗口内坐标）算增量，不用 screenX/screenY：
+  // 窗口本身会被 moveBy 移走，screenX 等于“窗口位置 + clientX”，
+  // 每帧会把自己移动的距离再算一遍，拖拽会越拖越快。
+  const dx = event.clientX - lastX;
+  const dy = event.clientY - lastY;
   if (!moved && Math.hypot(dx, dy) < 4) return;
   moved = true;
-  lastX = event.screenX;
-  lastY = event.screenY;
+  lastX = event.clientX;
+  lastY = event.clientY;
   api?.drag(dx, dy);
 });
 ball.addEventListener("pointerup", (event) => {

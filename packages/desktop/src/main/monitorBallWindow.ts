@@ -6,8 +6,8 @@
  *
  * 它不启动自己的 host/CLI：状态由主窗口渲染层经 main 转发，动作也原路转发回去执行。
  */
-import { ipcMain } from "electron";
-import type { BrowserWindow, Display, Rectangle } from "electron";
+import { ipcMain, screen } from "electron";
+import type { BrowserWindow, Rectangle } from "electron";
 
 const COLLAPSED = { width: 56, height: 56 };
 const EXPANDED = { width: 416, height: 620 };
@@ -81,10 +81,28 @@ export function createMonitorBallWindow(
   let expanded = false;
   let lastState: unknown = null;
 
+  /** 把窗口夹到落点所在显示器的工作区，避免拖出屏幕后抓不回来。 */
+  const clampToWorkArea = (x: number, y: number, width: number, height: number) => {
+    const area = screen.getDisplayNearestPoint({
+      x: Math.round(x + width / 2),
+      y: Math.round(y + height / 2),
+    }).workArea;
+    return {
+      x: Math.min(Math.max(area.x, x), Math.max(area.x, area.x + area.width - width)),
+      y: Math.min(Math.max(area.y, y), Math.max(area.y, area.y + area.height - height)),
+    };
+  };
+
   const moveBy = (dx: number, dy: number): void => {
     if (win.isDestroyed()) return;
     const bounds = win.getBounds();
-    win.setPosition(bounds.x + Math.round(dx), bounds.y + Math.round(dy));
+    const next = clampToWorkArea(
+      bounds.x + Math.round(dx),
+      bounds.y + Math.round(dy),
+      bounds.width,
+      bounds.height,
+    );
+    win.setPosition(next.x, next.y);
   };
 
   const setExpanded = (next: boolean): void => {
@@ -92,10 +110,10 @@ export function createMonitorBallWindow(
     expanded = next;
     const bounds = win.getBounds();
     const size = expanded ? EXPANDED : COLLAPSED;
-    // 展开时若下方放不下，把窗口上移（球保持可见，面板整体仍在屏幕内）。
-    const maxY = deps.workArea.y + deps.workArea.height - size.height;
-    const y = Math.min(Math.max(deps.workArea.y, bounds.y), Math.max(deps.workArea.y, maxY));
-    win.setBounds({ x: bounds.x, y, width: size.width, height: size.height });
+    // 展开时把整个窗口夹回工作区：下方放不下就上移，右侧放不下就左移，
+    // 否则面板会被屏幕边缘裁掉。
+    const pos = clampToWorkArea(bounds.x, bounds.y, size.width, size.height);
+    win.setBounds({ x: pos.x, y: pos.y, width: size.width, height: size.height });
   };
 
   ipcMain.on(CHANNELS.ready, () => {
