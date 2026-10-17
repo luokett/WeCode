@@ -340,18 +340,26 @@ export class PermissionService {
   }
 
   private matchesRuleContent(subject: string, ruleContent: string): boolean {
-    if (ruleContent.endsWith(":*")) {
-      const prefix = ruleContent.slice(0, -2);
+    // Windows 分隔符归一化：规则通常按 `/` 书写（跨平台配置习惯），而 Windows 上 file_path
+    // 是 `\`。不归一化会让 deny 规则静默失效——这是安全问题（实测 edit-tool-contract 的
+    // "honors Edit deny rules" 用例在 Windows 上得到 allowed=true），不是显示问题。
+    const normalizedSubject = subject.replace(/\\/g, "/");
+    const rule = ruleContent.replace(/\\/g, "/");
+
+    if (rule.endsWith(":*")) {
+      const prefix = rule.slice(0, -2);
       return (
-        subject === prefix || subject.startsWith(`${prefix} `) || subject.startsWith(`${prefix}\t`)
+        normalizedSubject === prefix ||
+        normalizedSubject.startsWith(`${prefix} `) ||
+        normalizedSubject.startsWith(`${prefix}\t`)
       );
     }
 
-    if (ruleContent.includes("*")) {
-      return wildcardToRegExp(ruleContent).test(subject);
+    if (rule.includes("*")) {
+      return wildcardToRegExp(rule).test(normalizedSubject);
     }
 
-    return subject === ruleContent;
+    return normalizedSubject === rule;
   }
 
   /**

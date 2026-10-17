@@ -507,7 +507,11 @@ describe("Semantic Memory selection and content", () => {
   });
 
   it("renders the frozen relevant-memory MCS body and stale warning", async () => {
-    const fixture = readFileSync(join(TEST_DIR, "fixtures/memory/recalled-memory.md"), "utf8");
+    // 冻结夹具在 Windows 检出自带 CRLF；逐字比较前统一行尾
+    const fixture = readFileSync(join(TEST_DIR, "fixtures/memory/recalled-memory.md"), "utf8").replace(
+      /\r\n/g,
+      "\n",
+    );
     const path = `${MEMORY_ROOT}/database-test-policy.md`;
     const content = `${[
       "---",

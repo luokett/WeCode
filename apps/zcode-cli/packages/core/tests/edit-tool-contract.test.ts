@@ -958,12 +958,15 @@ function createMemoryFileSystem(initial: Record<string, string>): MemoryFileSyst
       return { path: request.path, removed };
     },
     async listDirectory(request) {
-      const prefix = `${request.path.replace(/\/+$/u, "")}/`;
+      // Windows: request.path 是 `\` 结尾/分隔，而拼接与断言惯用 `/`；比较前归一化，
+      // 否则"目录里明明有文件却列不出来"（缺文件建议因此永远为空）。
+      const normalize = (path: string) => path.replace(/\\/g, "/");
+      const prefix = `${normalize(request.path).replace(/\/+$/u, "")}/`;
       const entries = Array.from(files.keys())
-        .filter((path) => path.startsWith(prefix))
+        .filter((path) => normalize(path).startsWith(prefix))
         .map((path) => ({
           kind: "file" as const,
-          name: path.slice(prefix.length),
+          name: normalize(path).slice(prefix.length),
           path,
         }));
       return { durationMs: 0, entries, numEntries: entries.length, path: request.path };

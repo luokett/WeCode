@@ -33,6 +33,8 @@ describe("memory extraction prompt", () => {
       new URL("./fixtures/memory/extraction-prompt.md", import.meta.url),
       "utf8",
     )
+      // 冻结夹具在 Windows 检出自带 CRLF；逐字比较前统一行尾
+      .replace(/\r\n/g, "\n")
       .trimEnd()
       .replace("<TIMESTAMP>", timestamp);
 

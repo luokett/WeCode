@@ -1026,12 +1026,14 @@ function createMemoryFileSystem(
       };
     },
     async listDirectory(request) {
-      const prefix = `${request.path.replace(/\/+$/u, "")}/`;
+      // Windows: 请求路径用 `\`，断言/拼接惯用 `/`；归一化后再比较（否则列不出文件、建议永远为空）
+      const normalize = (path: string) => path.replace(/\\/g, "/");
+      const prefix = `${normalize(request.path).replace(/\/+$/u, "")}/`;
       const entries = Array.from(files.keys())
-        .filter((path) => path.startsWith(prefix))
+        .filter((path) => normalize(path).startsWith(prefix))
         .map((path) => ({
           kind: "file" as const,
-          name: path.slice(prefix.length),
+          name: normalize(path).slice(prefix.length),
           path,
         }));
       return {

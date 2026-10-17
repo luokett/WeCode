@@ -27,7 +27,11 @@ describe("Memory Dream prompt", () => {
     const fixture = readFileSync(
       new URL("./fixtures/memory/dream-prompt.md", import.meta.url),
       "utf8",
-    ).trimEnd();
+    )
+      // 冻结夹具在 Windows 检出自带 CRLF，而源码拼出的 prompt 是 LF；
+      // 逐字比较前统一行尾，否则同一份内容在 Windows 上必挂。
+      .replace(/\r\n/g, "\n")
+      .trimEnd();
 
     expect(
       buildMemoryDreamPrompt({
@@ -138,7 +142,9 @@ describe("Dream touched paths", () => {
       workspaceRoot: "/workspace",
     });
 
-    expect([...paths]).toEqual([`${root}/fact.md`, `${root}/old.md`]);
+    // Windows: 实现用 path.join/resolve 产出 `\`，而用例按 POSIX 风格书写；比较前统一分隔符。
+    // 保留"首次出现顺序"的断言（map 不改变顺序）。
+    expect([...paths].map((path) => path.replace(/\\/g, "/"))).toEqual([`${root}/fact.md`, `${root}/old.md`]);
   });
 });
 
