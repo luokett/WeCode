@@ -25,6 +25,14 @@ import { getTaskListRowActivity } from "@/v4/taskListRowActivity.js";
  * 自动督促的三道闸门：只碰中断/出错的会话；每会话每小时 ≤2 次、间隔 ≥10 分钟；总开关默认关。
  */
 
+interface MonitorBallWindowBridge {
+  pushState(state: unknown): void;
+  onAction(callback: (action: { type?: string; sessionId?: string }) => void): () => void;
+}
+function monitorBallBridge(): MonitorBallWindowBridge | undefined {
+  return (window as unknown as { monitorBall?: MonitorBallWindowBridge }).monitorBall;
+}
+
 const AUTO_KEY = "wecode.monitor.auto";
 const QUIET_KEY = "wecode.monitor.quietMs";
 const POS_KEY = "wecode.monitor.ballPos";
@@ -264,6 +272,37 @@ export function MonitorBall({
     [nudge],
   );
 
+  // 桌面悬浮球（独立置顶窗口）：推送状态过去，并接收它转发回来的动作。
+  // 存在桌面窗口时，应用内的球不再显示（避免出现两个小w）。
+  const desktopBall = monitorBallBridge();
+  useEffect(() => {
+    desktopBall?.pushState({
+      suggestions: suggestions.map((suggestion) => ({
+        sessionId: suggestion.sessionId,
+        ...(suggestion.title ? { title: suggestion.title } : {}),
+        evidence: suggestion.evidence,
+        nudgeText: suggestion.nudgeText,
+      })),
+      overview,
+      auto,
+      log,
+    });
+  }, [auto, desktopBall, log, overview, suggestions]);
+  useEffect(() => {
+    if (!desktopBall) return;
+    return desktopBall.onAction((action) => {
+      if (action.type === "toggle-auto") {
+        toggleAuto();
+        return;
+      }
+      const target = suggestions.find((suggestion) => suggestion.sessionId === action.sessionId);
+      if (!target) return;
+      if (action.type === "nudge") manualNudge(target);
+      else if (action.type === "dismiss") dismiss(target);
+      else if (action.type === "open") onOpenSession?.(target.sessionId);
+    });
+  }, [desktopBall, dismiss, manualNudge, onOpenSession, suggestions, toggleAuto]);
+
   useEffect(() => {
     if (!auto || !windowControllerService) return;
     const now = Date.now();
@@ -281,6 +320,7 @@ export function MonitorBall({
   }, [auto, nudge, suggestions, windowControllerService]);
 
   const count = suggestions.length;
+  if (desktopBall) return null;
   const anchoredByDrag = pos !== null;
   // 面板永远贴着球：默认向左上展开；贴边时自动翻转（左/右、上/下）
   // 默认停在窗口顶部居中（"桌面最上方"），面板向下展开；拖动后按屏幕边缘自动翻转

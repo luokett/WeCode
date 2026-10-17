@@ -257,6 +257,28 @@ window.addEventListener("DOMContentLoaded", updateRendererProcessTitle, {
  * 凭据管理已迁移到 host process 的 ICredentialService，
  * 通过 MessagePort RPC 访问，不再经过此 bridge。
  */
+/**
+ * 小w 桌面悬浮球：独立窗口与本窗口共用的极简 IPC。
+ * 球窗口没有服务访问权，状态/动作都要经 main 转发。
+ */
+contextBridge.exposeInMainWorld("monitorBall", {
+  ready: () => ipcRenderer.send("monitor-ball:ready"),
+  onState: (callback: (state: unknown) => void) => {
+    const handler = (_event: unknown, state: unknown) => callback(state);
+    ipcRenderer.on("monitor-ball:state", handler);
+    return () => ipcRenderer.removeListener("monitor-ball:state", handler);
+  },
+  action: (action: unknown) => ipcRenderer.send("monitor-ball:action", action),
+  drag: (dx: number, dy: number) => ipcRenderer.send("monitor-ball:drag", { dx, dy }),
+  setExpanded: (expanded: boolean) => ipcRenderer.send("monitor-ball:expand", expanded),
+  pushState: (state: unknown) => ipcRenderer.send("monitor-ball:push-state", state),
+  onAction: (callback: (action: unknown) => void) => {
+    const handler = (_event: unknown, action: unknown) => callback(action);
+    ipcRenderer.on("monitor-ball:action-forward", handler);
+    return () => ipcRenderer.removeListener("monitor-ball:action-forward", handler);
+  },
+});
+
 contextBridge.exposeInMainWorld("zcode", {
   connectRemote: (
     options: RemoteTarget,

@@ -4,7 +4,8 @@ import { createLocalTtftExporter } from "./localTtftExporter.js";
 // WeCode：打包版把数据根切到 ~/.wecode（与官方 ZCode 隔离）；内部会按需回落到官方引导。
 import "./wecodeDataDirBootstrap.js";
 import "./desktopEarlyChromiumHardwareAccelerationBootstrap.js";
-import { powerMonitor, powerSaveBlocker } from "electron";
+import { BrowserWindow as ElectronBrowserWindow, powerMonitor, powerSaveBlocker, screen } from "electron";
+import { createMonitorBallWindow } from "./monitorBallWindow.js";
 import { crashCapturePaths } from "./appCrashCaptureBootstrap.js";
 import { armsInitPromise } from "./appARMSBootstrap.js";
 import {
@@ -2092,6 +2093,26 @@ app.whenReady().then(async () => {
   installLocalMediaPreviewProtocol(session.defaultSession.protocol, {
     isPathAuthorized: localMediaPreviewPathRegistry.isAuthorized,
   });
+  // 小w 桌面悬浮球：透明、无边框、始终置顶的独立窗口。
+  // 它不启动 host/CLI；状态由主窗口渲染层 push，动作经 main 转发回主窗口执行。
+  const monitorBall = createMonitorBallWindow({
+    BrowserWindow: ElectronBrowserWindow,
+    preloadPath,
+    rendererDir: join(import.meta.dirname, "../renderer"),
+    ...(!app.isPackaged && process.env["ELECTRON_RENDERER_URL"]
+      ? { rendererDevUrl: process.env["ELECTRON_RENDERER_URL"] }
+      : {}),
+    isPackaged: app.isPackaged,
+    workArea: screen.getPrimaryDisplay().workArea,
+    forwardAction: (action) => {
+      for (const candidate of ElectronBrowserWindow.getAllWindows()) {
+        if (candidate.isDestroyed()) continue;
+        if (candidate.webContents.getURL().includes("monitor-ball")) continue;
+        candidate.webContents.send("monitor-ball:action-forward", action);
+      }
+    },
+  });
+  app.on("before-quit", () => monitorBall.destroy());
   // 插件 UI 沙箱：注册表 + renderer 可调 IPC；scheme 的 privileged 注册已随 zcode-media 在 ready 前完成。
   installPluginSandboxHost({
     preloadPath: join(import.meta.dirname, "../preload/pluginSandbox.cjs"),
