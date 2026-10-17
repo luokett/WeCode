@@ -9,8 +9,11 @@
 import { ipcMain, screen } from "electron";
 import type { BrowserWindow, Rectangle } from "electron";
 
-const COLLAPSED = { width: 56, height: 56 };
-const EXPANDED = { width: 416, height: 620 };
+// 球本身 56px，窗口四周留 12px 透明边：辉光、角标、投影都需要窗口内的空间，
+// 否则会被窗口边界裁成方块（透明窗口的"裁剪"是硬切，非常显眼）。
+const BALL_INSET = 12;
+const COLLAPSED = { width: 56 + BALL_INSET * 2, height: 56 + BALL_INSET * 2 };
+const EXPANDED = { width: COLLAPSED.width + 400 - 56, height: 632 };
 const CHANNELS = {
   ready: "monitor-ball:ready",
   pushState: "monitor-ball:push-state",
@@ -41,7 +44,7 @@ export function createMonitorBallWindow(
   deps: CreateMonitorBallWindowDeps,
 ): MonitorBallWindowHandle {
   const startX = Math.round(deps.workArea.x + (deps.workArea.width - COLLAPSED.width) / 2);
-  const startY = deps.workArea.y + 12;
+  const startY = deps.workArea.y + 4;
   const win = new deps.BrowserWindow({
     x: startX,
     y: startY,
@@ -49,6 +52,8 @@ export function createMonitorBallWindow(
     height: COLLAPSED.height,
     frame: false,
     transparent: true,
+    // 显式声明全透明背景：缺省值在部分 Windows/显卡组合下会被当成不透明黑底。
+    backgroundColor: "#00000000",
     hasShadow: false,
     resizable: false,
     movable: false,
@@ -63,6 +68,9 @@ export function createMonitorBallWindow(
       preload: deps.preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
+      // 悬浮球永远不聚焦，Chromium 会把“未聚焦”当成可节流条件；
+      // 关掉后台节流，拖动/动画才能稳定跑满帧。
+      backgroundThrottling: false,
     },
   });
 

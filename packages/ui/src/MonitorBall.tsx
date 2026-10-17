@@ -287,6 +287,7 @@ export function MonitorBall({
       auto,
       models: modelOptions,
       model: monitorModel,
+      theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
       log,
     });
   }, [auto, desktopBall, log, modelOptions, monitorModel, overview, suggestions]);
