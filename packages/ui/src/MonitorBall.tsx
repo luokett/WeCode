@@ -282,27 +282,34 @@ export function MonitorBall({
 
   const count = suggestions.length;
   const anchoredByDrag = pos !== null;
+  // 面板永远贴着球：默认向左上展开；贴边时自动翻转（左/右、上/下）
+  const panelRightAligned = !anchoredByDrag || pos.x + BALL_SIZE > 400;
+  const panelOpensUp = !anchoredByDrag || pos.y > 460;
+  const panelSideStyle: React.CSSProperties = {
+    width: 400,
+    ...(panelRightAligned ? { right: 0 } : { left: 0 }),
+    ...(panelOpensUp ? { bottom: BALL_SIZE + 10 } : { top: BALL_SIZE + 10 }),
+  };
 
   return (
-    <>
+    <div
+      className={anchoredByDrag ? "" : "fixed bottom-6 right-6 z-50"}
+      style={anchoredByDrag ? { position: "fixed", left: pos.x, top: pos.y, zIndex: 50 } : undefined}
+    >
       {open ? (
         <div
-          className="fixed z-50 flex max-h-[70vh] w-[380px] flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl"
-          style={
-            anchoredByDrag
-              ? { left: Math.max(8, Math.min(pos.x, window.innerWidth - 396)), top: Math.max(8, pos.y - 420) }
-              : { right: 24, bottom: 96 }
-          }
+          className="absolute z-50 flex max-h-[min(70vh,560px)] flex-col overflow-hidden rounded-2xl border border-border/80 bg-background/98 shadow-[0_18px_50px_-12px_rgba(0,0,0,0.45)] backdrop-blur"
+          style={panelSideStyle}
           data-testid="monitor-panel"
         >
-          <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-            <span className="flex size-6 items-center justify-center rounded-full bg-warning/15 text-ui-caption font-semibold text-warning">
+          <div className="flex items-center gap-2.5 border-b border-border/70 px-3.5 py-2.5">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-warning/15 text-ui-base font-semibold text-warning">
               小w
             </span>
             <div className="min-w-0">
-              <p className="text-ui-base font-medium leading-tight">小w · 全局监控</p>
-              <p className="truncate text-ui-caption text-foreground-subtle">
-                {overview.total} 个会话 · 运行 {overview.running} · 等用户 {overview.waiting} · 中断 {overview.interrupted} · 出错 {overview.failed}
+              <p className="text-ui-base font-semibold leading-tight">全局监控</p>
+              <p className="mt-0.5 truncate text-ui-caption text-foreground-subtle">
+                会话 {overview.total} · 运行 {overview.running} · 等用户 {overview.waiting} · 中断 {overview.interrupted} · 出错 {overview.failed}
               </p>
             </div>
             <button
@@ -384,16 +391,16 @@ export function MonitorBall({
             ) : null}
           </div>
 
-          <div className="border-t border-border px-3 py-1.5 text-ui-caption text-foreground-subtle">
-            只处理"中断/出错且无人等待"的会话；每会话每小时最多 {AUTO_MAX_PER_HOUR} 次。按住小球可拖动位置。
+          <div className="border-t border-border/70 px-3.5 py-1.5 text-ui-caption text-foreground-subtle">
+            只碰"中断/出错且无人等待"的会话 · 每会话每小时 ≤{AUTO_MAX_PER_HOUR} 次 · 拖动小球可移位
           </div>
         </div>
       ) : null}
 
       <button
         type="button"
-        className={`fixed z-50 flex size-11 items-center justify-center rounded-full border border-border bg-background shadow-xl hover:bg-surface-hover ${anchoredByDrag ? "" : "bottom-6 right-6"}`}
-        style={anchoredByDrag ? { left: pos.x, top: pos.y } : undefined}
+        className="relative flex size-11 items-center justify-center rounded-full border border-border bg-background shadow-xl hover:bg-surface-hover"
+        style={{ width: BALL_SIZE, height: BALL_SIZE }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -416,6 +423,6 @@ export function MonitorBall({
           </span>
         ) : null}
       </button>
-    </>
+    </div>
   );
 }
