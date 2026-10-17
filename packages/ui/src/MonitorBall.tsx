@@ -44,6 +44,8 @@ const AUTO_KEY = "wecode.monitor.auto";
 const QUIET_KEY = "wecode.monitor.quietMs";
 const POS_KEY = "wecode.monitor.ballPos";
 const MODEL_KEY = "wecode.monitor.model";
+const MODEL_VERSION_KEY = "wecode.monitor.modelVersion";
+const MODEL_VERSION = "2";
 const TASK_KEY = "wecode.monitor.taskId";
 const TASK_IDS_KEY = "wecode.monitor.taskIds";
 const AUTO_MAX_PER_HOUR = 2;
@@ -214,7 +216,7 @@ export function MonitorBall({
           return [
             {
               value: `${decoded.providerId}/${decoded.modelName}`,
-              label: `${group.label} / ${item.name}`,
+              label: `${group.label}/${item.name}`,
             },
           ];
         }),
@@ -269,9 +271,14 @@ export function MonitorBall({
 
   const [monitorModel, setMonitorModel] = useState<string>(() => {
     try {
+      // 模型列表从“档位拆条”改为“和普通会话一致（一模型一条）”，
+      // 旧版本存的值一次性清掉，统一回落到“跟随当前会话”。
+      if (localStorage.getItem(MODEL_VERSION_KEY) !== MODEL_VERSION) {
+        localStorage.setItem(MODEL_VERSION_KEY, MODEL_VERSION);
+        localStorage.removeItem(MODEL_KEY);
+        return "";
+      }
       const stored = localStorage.getItem(MODEL_KEY) ?? "";
-      // 旧版用 "provider|model" 存值；更早的版本还会带 "$推理档位"。
-      // 面板列表现在与普通会话一致（只存 provider/model），档位在发送时解析。
       const migrated = stored.includes("|") ? stored.replace("|", "/") : stored;
       return migrated.includes("$") ? migrated.slice(0, migrated.indexOf("$")) : migrated;
     } catch {
