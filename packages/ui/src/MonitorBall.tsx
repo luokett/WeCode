@@ -182,9 +182,7 @@ export function MonitorBall({
   );
 
   // ── 小w 自己的模型（后续"小w 对话"使用）────────────────────────
-  const modelRead = useModelSelectionView(workspacePath, null, workspaceIdentity, undefined, {
-    selection: null,
-  });
+  const modelRead = useModelSelectionView(workspacePath, null, workspaceIdentity);
   const modelOptions = useMemo(() => {
     if (modelRead.state.status !== "ready") return [];
     return modelRead.state.view.providers.flatMap((provider) =>
