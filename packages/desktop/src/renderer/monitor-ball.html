@@ -141,6 +141,20 @@
         z-index: 5;
         cursor: ew-resize;
       }
+      .resize-handle::after {
+        content: "";
+        position: absolute;
+        right: 3px;
+        top: 9px;
+        bottom: 9px;
+        width: 2px;
+        border-radius: 2px;
+        background: transparent;
+        transition: background 120ms ease;
+      }
+      .resize-handle:hover::after {
+        background: rgba(255, 255, 255, 0.18);
+      }
       .dot {
         width: 5px;
         height: 5px;

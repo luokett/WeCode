@@ -198,6 +198,8 @@ export function createMonitorBallWindow(
   // ── 停靠：作为主窗口的子窗口钉在应用顶部；切回悬浮恢复桌面置顶 ──
   let dockMode = readDockMode();
   let dockParent: BrowserWindow | null = null;
+  /** 停靠前的桌面位置：切回悬浮时回到这里。 */
+  let desktopPosition: { x: number; y: number } | null = null;
 
   const positionDocked = (): void => {
     const parent = dockParent;
@@ -235,6 +237,11 @@ export function createMonitorBallWindow(
       const parent = deps.getPrimaryWindow?.() ?? null;
       if (!parent || parent.isDestroyed()) return;
       detachDock();
+      if (!desktopPosition) {
+        const bounds = win.getBounds();
+        desktopPosition = { x: bounds.x, y: bounds.y };
+        writeStoredPosition({ x: bounds.x, y: bounds.y, width: bounds.width - WINDOW_PAD });
+      }
       dockParent = parent;
       win.setParentWindow(parent);
       win.setAlwaysOnTop(false);
@@ -250,6 +257,22 @@ export function createMonitorBallWindow(
     win.setParentWindow(null);
     win.setAlwaysOnTop(true, "screen-saver");
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    // 回到停靠前的桌面位置；进程启动就是停靠态时用上次保存的位置。
+    if (!win.isDestroyed()) {
+      const bounds = win.getBounds();
+      const target =
+        desktopPosition ??
+        (() => {
+          const saved = readStoredPosition();
+          return saved ? { x: saved.x, y: saved.y } : null;
+        })();
+      if (target) {
+        const pos = clampToWorkArea(target.x, target.y, bounds.width, bounds.height);
+        win.setBounds({ x: pos.x, y: pos.y, width: bounds.width, height: bounds.height });
+      }
+      desktopPosition = null;
+      if (!win.isVisible()) win.showInactive();
+    }
   };
 
   win.once("ready-to-show", () => {
@@ -368,7 +391,7 @@ export function createMonitorBallWindow(
       resizeOrigin.startWidth + (cursor.x - resizeOrigin.startCursorX);
     const maxOnScreen = resizeOrigin.area.x + resizeOrigin.area.width - resizeOrigin.windowX;
     const nextWidth = Math.min(
-      Math.max(MIN_CONTENT_WIDTH + WINDOW_PAD, Math.round(rawWidth) + WINDOW_PAD),
+      Math.max(MIN_CONTENT_WIDTH + WINDOW_PAD, Math.round(rawWidth)),
       Math.min(MAX_CONTENT_WIDTH + WINDOW_PAD, Math.max(MIN_CONTENT_WIDTH + WINDOW_PAD, maxOnScreen)),
     );
     if (nextWidth !== resizeOrigin.width) {
