@@ -9,6 +9,10 @@ export const RuntimeInputPresentationSchema = z.enum([
   "subagent_reply",
   "task_notification_steer",
   "task_notification",
+  // 监控代理：`_steer` 是会话正在跑时的中途引导，另一个是会话空闲时排成新一轮。
+  // 提示词模板必须明确"这不是主人的指令"，否则等于替主人做决定。
+  "monitor_steer",
+  "monitor_note",
 ]);
 export type RuntimeInputPresentation = z.infer<typeof RuntimeInputPresentationSchema>;
 

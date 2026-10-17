@@ -66,6 +66,9 @@ export const SYNTHETIC_USER_MESSAGE_SOURCES = [
   // origin=real_user、kind=user_prompt，与其余「运行时注入的提醒」类来源不同档。
   "workflow_launch",
   "shared_context",
+  // 监控代理（monitor）对某个会话的提醒/催跑。它不是主输入，也不是子智能体回报：
+  // 必须与 real_user 分档，否则会话里的 agent 会把"监控让我继续"当成主人本人的指令。
+  "monitor",
 ] as const;
 export type SyntheticUserMessageSource = (typeof SYNTHETIC_USER_MESSAGE_SOURCES)[number];
 

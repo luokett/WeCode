@@ -91,5 +91,8 @@ function syntheticUserNoticeKind(source: SyntheticUserMessageSource): MessageSem
       return "user_prompt";
     case "shared_context":
       return "shared_context";
+    // 监控代理的提醒/催跑：属于运行时注入的提醒，不是用户输入、也不是子智能体回报。
+    case "monitor":
+      return "system_reminder";
   }
 }

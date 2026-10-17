@@ -58,6 +58,10 @@ export function mapUserInputOrigin(
     case "rewind":
     case "todo_reminder":
       return "synthetic";
+    // 监控提醒绝不能被归到 realUser：那会让 transcript 把它画成主人自己说的话。
+    // A 期用 synthetic（低调的系统注入样式）；B 期若要单独徽标再升一格专门的 origin。
+    case "monitor":
+      return "synthetic";
     default:
       return "realUser";
   }

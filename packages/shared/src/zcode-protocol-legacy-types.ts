@@ -32,6 +32,9 @@ export const zcodeSyntheticUserMessageSourceSchema = z.enum([
   // SYNTHETIC_USER_MESSAGE_SOURCES 保持同一词表，否则 v3 mapper 收窄该 source 会 tsc 失败。
   "workflow_launch",
   "shared_context",
+  // 监控代理的提醒：必须与 contracts 的 SYNTHETIC_USER_MESSAGE_SOURCES 同表，
+  // 否则 v3 mapper 收窄 source 会 tsc 失败（词表分叉也会让冷恢复丢消息）。
+  "monitor",
 ]);
 export const zcodeWorkspaceRefSchema = z
   .object({
