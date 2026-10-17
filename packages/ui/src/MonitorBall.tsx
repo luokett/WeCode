@@ -110,9 +110,19 @@ export function MonitorBall({
 }) {
   const { windowControllerService, zcodeTaskService } = useBaseWorkspaceServices();
   const policyConfig = useMemo(readDevPolicyConfig, []);
+  // 小w 自己的对话不参与监控/催促，否则它会把自己当成待处理会话。
+  const [monitorTaskId, setMonitorTaskId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(TASK_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
   const facts = useMemo(
     () =>
-      tasks.map((task) => {
+      tasks
+        .filter((task) => task.taskId !== monitorTaskId)
+        .map((task) => {
         const activity = getTaskListRowActivity(task);
         return {
           taskId: task.taskId,
@@ -125,7 +135,7 @@ export function MonitorBall({
           ...(activity ? { activity } : {}),
         };
       }),
-    [tasks],
+    [monitorTaskId, tasks],
   );
   const { suggestions, dismiss } = useMonitorSuggestions({ tasks: facts, config: policyConfig });
 
@@ -192,6 +202,17 @@ export function MonitorBall({
       }),
     );
   }, [modelRead.state]);
+
+  // 新建小w 会话时必须给完整 ModelSelection（含推理档位），否则模型调用会失败。
+  // 优先用户选的模型；没选就跟随 app 首选；再不济取列表第一项。
+  const defaultModelSelection = useMemo(() => {
+    if (modelRead.state.status !== "ready") return undefined;
+    const preferred = modelRead.state.view.preferredSelection;
+    if (preferred?.options?.reasoningLevel) return preferred;
+    const first = modelOptions[0];
+    return first ? parseMonitorModelSelection(first.value) : undefined;
+  }, [modelOptions, modelRead.state]);
+
   const [monitorModel, setMonitorModel] = useState<string>(() => {
     try {
       const stored = localStorage.getItem(MODEL_KEY) ?? "";
@@ -338,13 +359,13 @@ export function MonitorBall({
       try {
         let taskId = "";
         let firstTraceId: ReturnType<typeof generateTraceId> | null = null;
+        const modelSelection = parseMonitorModelSelection(monitorModel) ?? defaultModelSelection;
         try {
           taskId = localStorage.getItem(TASK_KEY) ?? "";
         } catch {
           taskId = "";
         }
         if (taskId.length === 0 || !tasks.some((task) => task.taskId === taskId)) {
-          const modelSelection = parseMonitorModelSelection(monitorModel);
           const created = await zcodeTaskService.createTask({
             workspacePath,
             ...(workspaceIdentity ? { workspaceIdentity } : {}),
@@ -354,6 +375,7 @@ export function MonitorBall({
           });
           taskId = created.taskId;
           firstTraceId = created.traceId;
+          setMonitorTaskId(taskId);
           try {
             localStorage.setItem(TASK_KEY, taskId);
           } catch {
@@ -383,6 +405,7 @@ export function MonitorBall({
           traceId: firstTraceId ?? generateTraceId(taskId),
           clientId: "monitor",
           clientLabel: "monitor (chat)",
+          ...(modelSelection ? { modelSelection } : {}),
           content: [
             text,
             "",
@@ -402,6 +425,7 @@ export function MonitorBall({
     },
     [
       appendLog,
+      defaultModelSelection,
       monitorModel,
       onOpenSession,
       sessionViews,
