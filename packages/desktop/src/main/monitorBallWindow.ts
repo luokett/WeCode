@@ -38,7 +38,7 @@ function writeStoredPosition(x: number, y: number): void {
 
 // 收起态是贴顶胶囊（112×32），窗口四周留 10px 透明边给投影和悬停描边。
 // 展开时窗口向左右对称生长，胶囊保持屏幕位置不动，面板从胶囊下方展开。
-const CAPSULE = { width: 112, height: 28 };
+const CAPSULE = { width: 96, height: 28 };
 const CAPSULE_TOP = 8;
 const INSET = 10;
 const COLLAPSED = { width: CAPSULE.width + INSET * 2, height: CAPSULE.height + INSET * 2 };
