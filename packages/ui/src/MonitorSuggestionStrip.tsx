@@ -72,13 +72,49 @@ export function MonitorSuggestionStrip({
     [intl],
   );
 
-  if (suggestions.length === 0) return null;
+  if (suggestions.length === 0) {
+    // 验收诊断：即使没有建议也留一条隐藏的"判定输入"快照，便于现场用 DOM 查
+    // 它实际看到的 phase / 待交互 / 最后活动时间（不参与布局，不影响界面）。
+    return (
+      <div
+        data-testid="monitor-debug"
+        hidden
+        data-facts={JSON.stringify(
+          facts.map((fact) => ({
+            id: fact.taskId.slice(-8),
+            phase: fact.activity?.phase ?? null,
+            status: fact.status ?? null,
+            pending: Boolean(fact.pendingInteraction),
+            pendingList: Array.isArray(fact.activity?.pendingInteractions)
+              ? fact.activity?.pendingInteractions.length
+              : 0,
+            at: fact.activity?.lastActivityAt ?? fact.updatedAt ?? null,
+          })),
+        )}
+        data-suggestions="0"
+      />
+    );
+  }
 
   return (
     <div
       className="mx-2 my-1.5 rounded-lg border border-warning/30 bg-warning/10 px-2 py-1.5"
       data-testid="monitor-suggestion-strip"
     >
+      <div
+        data-testid="monitor-debug"
+        hidden
+        data-suggestions={String(suggestions.length)}
+        data-facts={JSON.stringify(
+          facts.map((fact) => ({
+            id: fact.taskId.slice(-8),
+            phase: fact.activity?.phase ?? null,
+            status: fact.status ?? null,
+            pending: Boolean(fact.pendingInteraction),
+            at: fact.activity?.lastActivityAt ?? fact.updatedAt ?? null,
+          })),
+        )}
+      />
       <div className="flex items-center gap-1.5 text-ui-caption font-medium text-warning">
         <AlertTriangle className="size-3 shrink-0" />
         <span>{intl.formatMessage({ id: "monitor.title" }, { count: suggestions.length })}</span>

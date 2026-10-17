@@ -51,7 +51,14 @@ export function useMonitorSuggestions(params: {
   );
 
   const suggestions = useMemo(
-    () => all.filter((suggestion) => dismissedRef.current.get(suggestion.sessionId) !== suggestion.lastActivityAt),
+    () =>
+      all.filter((suggestion) => {
+        // 没被忽略 → 显示；忽略过但该会话又有新活动（lastActivityAt 变了）→ 重新显示。
+        // 注意用 has() 判断"忽略过"，不能只比较值：lastActivityAt 可能为 undefined，
+        // `get() !== lastActivityAt` 会把"从未忽略"（undefined === undefined）误判成已忽略。
+        if (!dismissedRef.current.has(suggestion.sessionId)) return true;
+        return dismissedRef.current.get(suggestion.sessionId) !== suggestion.lastActivityAt;
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dismissedRef 是可变引用，靠 revision 触发
     [all, revision],
   );

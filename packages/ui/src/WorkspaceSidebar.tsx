@@ -121,6 +121,7 @@ import { SidebarBottomActivity } from "@/sidebar-activity/SidebarBottomActivity.
 import { WorkspacePinnedTasksSection } from "@/WorkspacePinnedTasksSection.js";
 import { WorkspaceTimelineTasksSection } from "@/WorkspaceTimelineTasksSection.js";
 import { WorkspaceGroupedTasksSection } from "@/WorkspaceGroupedTasksSection.js";
+import { MonitorSuggestionStrip } from "@/MonitorSuggestionStrip.js";
 import { StickyGroupHeaderSlot } from "@/workspace-grouped-tasks/sticky-group-header-slot.js";
 import type { CreateTaskRequest } from "@/app-shell/types.js";
 import { useWebRemoteControlFeatureEnabled } from "@/WebRemoteControlFeatureProvider.js";
@@ -699,6 +700,21 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     visibleLimitByWorkspaceKey: workspaceTaskVisibleLimitByKey,
     defaultVisibleLimit: WORKSPACE_TASK_PAGE_SIZE,
   });
+  // 监控条输入：**全部**工作区（项目 + 会话）。
+  // 侧栏自己的 workspaceTaskLists 只覆盖 projectWorkspaceTabs，而默认/会话型工作区不在其中，
+  // 只喂它会得到空列表（实测监控条因此永不出现）。
+  const monitorTaskLists = useWorkspaceTaskLists({
+    workspaceTabs: [...projectWorkspaceTabs, ...conversationWorkspaceTabs],
+    activeWorkspacePath: workspacePath,
+    activeWorkspaceIdentity: workspaceIdentity,
+    sortBy: taskSortBy,
+    visibleLimitByWorkspaceKey: {},
+    defaultVisibleLimit: 100,
+  });
+  const monitorTasks = useMemo(
+    () => monitorTaskLists.groups.flatMap((group) => group.items),
+    [monitorTaskLists.groups],
+  );
   const webRemoteControlStatus = useWebRemoteControlStatus({
     enabled: isDesktop && webRemoteControlFeatureEnabled,
   });
@@ -1600,6 +1616,12 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                 />
               ) : null}
               <div className="flex min-h-0 flex-col gap-3 px-2">
+                {/* 监控条：挂在"当前布局"真正渲染任务列表的容器顶部（grouped/archived/web-remote 三种视图共用）。
+                    数据源就是侧栏自己的 workspaceTaskLists（带 sessions-index 的 live phase）。 */}
+                <MonitorSuggestionStrip
+                  tasks={monitorTasks}
+                  onOpenSession={(taskId) => onSelectTask(workspacePath, taskId, workspaceIdentity)}
+                />
                 {webRemoteControlWorkspaceSwitcher &&
                 (effectiveTaskViewMode === "workspace" ||
                   effectiveTaskViewMode === "timeline" ||
