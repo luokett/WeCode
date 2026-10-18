@@ -509,6 +509,21 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
+/** 编排器 token 持久化：跨 host 重启保持稳定，旧的小w 会话才能继续连上。 */
+function readOrCreateToken(): string {
+  const tokenFile = join(registryDir, "token");
+  try {
+    const existing = readFileSync(tokenFile, "utf8").trim();
+    if (existing.length >= 32) return existing;
+  } catch {
+    // create below
+  }
+  const token = readOrCreateToken();
+  mkdirSync(registryDir, { recursive: true });
+  writeFileSync(tokenFile, token);
+  return token;
+}
+
 /** 把 Web 标准 handler 的 Request/Response 接到 Node http 上（含 SSE 流式响应）。 */
 async function serveNodeRequest(
   handler: { fetch(request: Request): Promise<Response> },
@@ -561,7 +576,7 @@ export async function startOrchestratorMcpServer(
     return server;
   });
 
-  const token = randomBytes(24).toString("hex");
+  const token = readOrCreateToken();
   const httpServer = createServer((req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
       const authPresent = typeof req.headers.authorization === "string";
@@ -587,13 +602,28 @@ export async function startOrchestratorMcpServer(
     })();
   });
 
-  await new Promise<void>((resolve, reject) => {
-    httpServer.once("error", reject);
-    httpServer.listen(0, "127.0.0.1", () => {
-      httpServer.removeListener("error", reject);
-      resolve();
+  // 固定端口 + 持久 token：agent 侧会话的 MCP 配置跨重启仍然有效。
+  const PREFERRED_PORT = 49321;
+  const listenAt = (port: number) =>
+    new Promise<void>((resolve, reject) => {
+      const onError = (error: Error) => {
+        httpServer.removeListener("listening", onListening);
+        reject(error);
+      };
+      const onListening = () => {
+        httpServer.removeListener("error", onError);
+        resolve();
+      };
+      httpServer.once("error", onError);
+      httpServer.once("listening", onListening);
+      httpServer.listen(port, "127.0.0.1");
     });
-  });
+  try {
+    await listenAt(PREFERRED_PORT);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE") throw error;
+    await listenAt(0);
+  }
 
   const port = (httpServer.address() as AddressInfo).port;
   const url = `http://127.0.0.1:${port}/mcp`;
