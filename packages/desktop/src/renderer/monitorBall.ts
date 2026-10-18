@@ -24,10 +24,45 @@ interface MonitorSessionView {
   updatedAt: number;
 }
 
+interface DispatchModuleView {
+  id: string;
+  title: string;
+  goal: string;
+  scope: string;
+  files: string[];
+  acceptance: string[];
+  dependsOn: string[];
+}
+
+interface DispatchPlanView {
+  goal: string;
+  concurrency: number;
+  modules: DispatchModuleView[];
+}
+
+interface OrchestrationModuleView {
+  id: string;
+  title: string;
+  status: "queued" | "running" | "review" | "done" | "blocked";
+  attempts: number;
+  lastReport?: string;
+}
+
+interface OrchestrationView {
+  goal: string;
+  mode: "build" | "auto";
+  concurrency: number;
+  modules: OrchestrationModuleView[];
+}
+
 interface MonitorStateView {
   suggestions: MonitorSuggestionView[];
   sessions: MonitorSessionView[];
   archived: MonitorSessionView[];
+  plan: DispatchPlanView | null;
+  planning: boolean;
+  dispatchWarnings: string[];
+  orchestration: OrchestrationView | null;
   overview: { total: number; running: number; waiting: number; interrupted: number; failed: number };
   auto: boolean;
   models: { value: string; label: string }[];
@@ -59,6 +94,10 @@ let state: MonitorStateView = {
   suggestions: [],
   sessions: [],
   archived: [],
+  plan: null,
+  planning: false,
+  dispatchWarnings: [],
+  orchestration: null,
   overview: { total: 0, running: 0, waiting: 0, interrupted: 0, failed: 0 },
   auto: false,
   models: [],
@@ -89,6 +128,8 @@ root.innerHTML = `
         <select id="modelSel"></select>
       </div>
       <div class="body" id="body">
+        <div class="dispatch" id="dispatch" style="display: none"></div>
+        <div class="orch" id="orch" style="display: none"></div>
         <div class="suggestions" id="suggestions"></div>
         <div class="section-head"><span>会话</span><span id="sectionCount"></span></div>
         <div class="list" id="list"></div>
@@ -103,7 +144,7 @@ root.innerHTML = `
         <div class="log" id="log"></div>
       </div>
       <div class="askbar">
-        <input id="askInput" type="text" maxlength="2000" placeholder="问小w…" aria-label="问小w" />
+        <input id="askInput" type="text" maxlength="4000" placeholder="问小w… 或 /dispatch 派发任务" aria-label="问小w" />
         <button id="askSend" class="send" type="button" aria-label="发送" disabled>↑</button>
       </div>
       <div class="foot">拖动胶囊可移位 · 回车发送</div>
@@ -138,6 +179,8 @@ const capStatus = document.getElementById("capStatus")!;
 const resizeHandle = document.getElementById("resizeHandle")!;
 const status = document.getElementById("status")!;
 const suggestionsEl = document.getElementById("suggestions")!;
+const dispatchEl = document.getElementById("dispatch")!;
+const orchEl = document.getElementById("orch")!;
 const sectionCount = document.getElementById("sectionCount")!;
 const list = document.getElementById("list")!;
 const empty = document.getElementById("empty")!;
@@ -179,6 +222,102 @@ function phaseOf(session: MonitorSessionView): { tone: string; label: string } {
   }
 }
 
+function renderDispatch(): void {
+  if (state.planning) {
+    dispatchEl.style.display = "block";
+    dispatchEl.innerHTML = `
+      <div class="dispatch-card">
+        <div class="dispatch-head"><span class="dispatch-title">拆解中</span><span class="dispatch-sub">小w 正在分析任务</span></div>
+        <div class="dispatch-goal">完成拆解后会先给你确认，不会直接派发。</div>
+      </div>`;
+    return;
+  }
+  const plan = state.plan;
+  if (!plan) {
+    dispatchEl.style.display = "none";
+    dispatchEl.innerHTML = "";
+    return;
+  }
+  dispatchEl.style.display = "block";
+  dispatchEl.innerHTML = `
+    <div class="dispatch-card">
+      <div class="dispatch-head"><span class="dispatch-title">派发计划</span><span class="dispatch-sub">${plan.modules.length} 个模块 · 并发 ${plan.concurrency}</span></div>
+      <div class="dispatch-goal">${escapeHtml(plan.goal)}</div>
+      ${plan.modules
+        .map(
+          (module, index) => `
+        <div class="dispatch-module">
+          <div class="dm-title">${index + 1}. ${escapeHtml(module.title)}</div>
+          <div class="dm-meta">${escapeHtml(module.scope || module.goal)}</div>
+          ${module.files.length > 0 ? `<div class="dm-meta">文件：${escapeHtml(module.files.join("、"))}</div>` : ""}
+          ${module.acceptance.length > 0 ? `<div class="dm-meta">验收：${escapeHtml(module.acceptance.join("；"))}</div>` : ""}
+          ${module.dependsOn.length > 0 ? `<div class="dm-meta">依赖：${escapeHtml(module.dependsOn.join("、"))}</div>` : ""}
+        </div>`,
+        )
+        .join("")}
+      ${
+        state.dispatchWarnings.length > 0
+          ? `<div class="dispatch-warn">${state.dispatchWarnings.map((warning) => escapeHtml(warning)).join("<br>")}</div>`
+          : ""
+      }
+      <div class="dispatch-controls">
+        <label>权限
+          <select id="dispatchMode">
+            <option value="build">build（遇权限暂停）</option>
+            <option value="auto">auto（无人值守）</option>
+          </select>
+        </label>
+        <label>并发
+          <select id="dispatchConcurrency">
+            ${[1, 2, 3, 4]
+              .map((value) => `<option value="${value}"${value === 4 ? " selected" : ""}>${value}</option>`)
+              .join("")}
+          </select>
+        </label>
+      </div>
+      <div class="actions">
+        <button class="link primary" data-act="dispatch-confirm" type="button">确认派发</button>
+        <button class="link subtle" data-act="dispatch-cancel" type="button">取消</button>
+      </div>
+    </div>`;
+}
+
+function renderOrchestration(): void {
+  const orch = state.orchestration;
+  if (!orch) {
+    orchEl.style.display = "none";
+    orchEl.innerHTML = "";
+    return;
+  }
+  const labels: Record<OrchestrationModuleView["status"], string> = {
+    queued: "排队",
+    running: "运行中",
+    review: "待你确认",
+    done: "已完成",
+    blocked: "已阻塞",
+  };
+  const done = orch.modules.filter((module) => module.status === "done").length;
+  orchEl.style.display = "block";
+  orchEl.innerHTML = `
+    <div class="orch-card">
+      <div class="orch-head"><span class="orch-title">编排</span><span class="orch-sub">${done}/${orch.modules.length} 完成 · ${orch.mode}</span></div>
+      <div class="orch-goal">${escapeHtml(orch.goal)}</div>
+      ${orch.modules
+        .map(
+          (module) => `
+        <div class="orch-row">
+          <span class="orch-dot ${module.status}"></span>
+          <span class="orch-name">${escapeHtml(module.title)}</span>
+          <span class="orch-meta">${labels[module.status]}${module.attempts > 0 ? ` · ${module.attempts} 次` : ""}</span>
+        </div>`,
+        )
+        .join("")}
+      <div class="actions">
+        <button class="link subtle" data-act="orchestration-cancel" type="button">取消编排</button>
+      </div>
+    </div>`;
+}
+
 function render(): void {
   document.body.classList.toggle("light", state.theme === "light");
   const o = state.overview;
@@ -213,6 +352,12 @@ function render(): void {
           : o.total > 0
             ? "全部正常"
             : "等待会话";
+  if (state.orchestration) {
+    const done = state.orchestration.modules.filter((module) => module.status === "done").length;
+    capStatus.textContent = `编排 ${done}/${state.orchestration.modules.length}`;
+  }
+  renderDispatch();
+  renderOrchestration();
   shell.classList.toggle("alert", count > 0);
   dot.className = `dot${o.failed > 0 ? " bad" : count > 0 ? " warn" : ""}`;
 
@@ -296,6 +441,18 @@ document.getElementById("body")!.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
   const button = target.closest("button[data-act]") as HTMLButtonElement | null;
   if (button) {
+    if (button.dataset.act === "dispatch-confirm") {
+      const modeSelect = document.getElementById("dispatchMode") as HTMLSelectElement | null;
+      const concurrencySelect = document.getElementById(
+        "dispatchConcurrency",
+      ) as HTMLSelectElement | null;
+      api?.action({
+        type: "dispatch-confirm",
+        mode: modeSelect?.value === "auto" ? "auto" : "build",
+        concurrency: concurrencySelect ? Number(concurrencySelect.value) : 4,
+      });
+      return;
+    }
     const holder = button.closest("[data-session]") as HTMLElement | null;
     const sessionId = holder?.dataset.session ? decodeURIComponent(holder.dataset.session) : undefined;
     api?.action({ type: button.dataset.act, sessionId });

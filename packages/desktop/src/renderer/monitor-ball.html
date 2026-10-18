@@ -357,7 +357,133 @@
         background-clip: padding-box;
       }
 
-      /* 需要处理：一条细线 + 文字动作，不做彩色卡片 */
+      /* 编排：派发计划卡 + 运行状态 */
+      .dispatch,
+      .orch {
+        margin-bottom: 10px;
+      }
+      .dispatch-card,
+      .orch-card {
+        border: 1px solid var(--line-soft);
+        border-radius: 10px;
+        background: var(--card);
+        padding: 9px 10px;
+      }
+      .dispatch-head,
+      .orch-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .dispatch-title,
+      .orch-title {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--strong);
+      }
+      .dispatch-sub,
+      .orch-sub {
+        font-size: 10px;
+        color: var(--faint);
+      }
+      .dispatch-goal,
+      .orch-goal {
+        margin-top: 4px;
+        font-size: 10.5px;
+        line-height: 1.5;
+        color: var(--muted);
+      }
+      .dispatch-module {
+        margin-top: 7px;
+        padding-top: 7px;
+        border-top: 1px solid var(--line-soft);
+      }
+      .dm-title {
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+      .dm-meta {
+        margin-top: 2px;
+        font-size: 10px;
+        line-height: 1.45;
+        color: var(--faint);
+      }
+      .dispatch-warn {
+        margin-top: 7px;
+        font-size: 10px;
+        line-height: 1.5;
+        color: var(--accent);
+      }
+      .dispatch-controls {
+        display: flex;
+        gap: 12px;
+        margin-top: 8px;
+      }
+      .dispatch-controls label {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 10px;
+        color: var(--faint);
+      }
+      .dispatch-controls select {
+        height: 22px;
+        padding: 0 4px;
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        background: var(--input);
+        color: var(--text);
+        font-size: 10px;
+        outline: none;
+      }
+      .orch-row {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin-top: 5px;
+        padding-top: 5px;
+        border-top: 1px solid var(--line-soft);
+      }
+      .orch-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        background: rgba(150, 150, 150, 0.4);
+      }
+      .orch-dot.running {
+        background: var(--ok);
+      }
+      .orch-dot.review {
+        background: var(--info);
+      }
+      .orch-dot.done {
+        background: rgba(70, 191, 114, 0.55);
+      }
+      .orch-dot.blocked {
+        background: var(--accent);
+      }
+      .orch-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-size: 11.5px;
+        color: var(--text);
+      }
+      .orch-meta {
+        flex-shrink: 0;
+        font-size: 10px;
+        color: var(--faint);
+        font-variant-numeric: tabular-nums;
+      }
+      .orch .actions,
+      .dispatch .actions {
+        margin-top: 8px;
+      }
       .suggestions {
         display: none;
         flex-direction: column;

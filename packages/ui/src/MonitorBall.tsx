@@ -12,6 +12,7 @@ import { toast } from "@/components/ui/toast.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useMonitorSuggestions } from "@/hooks/useMonitorSuggestions.js";
 import { useModelSelectionView } from "@/hooks/useModelSelectionView.js";
+import { useOrchestration } from "@/hooks/useOrchestration.js";
 import { useSettings } from "@/hooks/useSettingService.js";
 import { buildRegistryModelSelectGroups } from "@/lib/modelSelectionGroups.js";
 import { buildAutoNudgePrompt, type MonitorSuggestion } from "@/lib/monitorSuggestions.js";
@@ -39,7 +40,14 @@ import { getTaskListRowActivity } from "@/v4/taskListRowActivity.js";
 
 interface MonitorBallWindowBridge {
   pushState(state: unknown): void;
-  onAction(callback: (action: { type?: string; sessionId?: string; value?: string; text?: string }) => void): () => void;
+  onAction(callback: (action: {
+    type?: string;
+    sessionId?: string;
+    value?: string;
+    text?: string;
+    mode?: string;
+    concurrency?: number;
+  }) => void): () => void;
 }
 function monitorBallBridge(): MonitorBallWindowBridge | undefined {
   return (window as unknown as { monitorBall?: MonitorBallWindowBridge }).monitorBall;
@@ -471,6 +479,25 @@ export function MonitorBall({
     setLog((current) => [entry, ...current].slice(0, 20));
   }, []);
 
+  const orchestrationLog = useCallback(
+    (text: string, tone: "auto" | "error") => {
+      appendLog({ at: Date.now(), text, tone });
+    },
+    [appendLog],
+  );
+
+  // 编排器：需求 → 计划 → 确认 → 并行派发 → 巡检/督促/升级。
+  const orchestration = useOrchestration({
+    workspacePath,
+    ...(workspaceIdentity ? { workspaceIdentity } : {}),
+    tasks,
+    xiaowWorkspacePath,
+    ...(selectedModelSelection ? { modelSelection: selectedModelSelection } : {}),
+    zcodeTaskService,
+    ...(windowControllerService ? { windowControllerService } : {}),
+    onLog: orchestrationLog,
+  });
+
   // 打开一个已归档会话：先取消归档，再走正常的打开流程。
   const openArchivedSession = useCallback(
     async (sessionId: string): Promise<boolean> => {
@@ -546,6 +573,12 @@ export function MonitorBall({
   // 附在问题后面，让回答有全局上下文。会话是真普通会话，用户可在主窗口继续追问。
   const askXiaow = useCallback(
     async (text: string) => {
+      // 编排：/dispatch <需求> 或 “派发：<需求>” → 先拆解计划，等主人确认后再派发。
+      const dispatchMatch = text.match(/^(?:\/dispatch|派发)[：:\s]*(.+)$/iu);
+      if (dispatchMatch?.[1]) {
+        void orchestration.requestPlan(dispatchMatch[1].trim());
+        return;
+      }
       // 实权指令：直接说“打开/继续/恢复 <会话名>”，小w 自己去找并打开（含已归档）。
       const openCommand = text.match(/^(?:帮我)?(打开|继续|恢复|开启)(?:一下)?[：:\s]*(.+)$/u);
       if (openCommand) {
@@ -718,6 +751,7 @@ export function MonitorBall({
       archivedSessions,
       onOpenSession,
       openArchivedSession,
+      orchestration.requestPlan,
       rememberMonitorTask,
       selectedModelSelection,
       sessionViews,
@@ -741,6 +775,10 @@ export function MonitorBall({
       })),
       sessions: sessionViews,
       archived: archivedSessions,
+      plan: orchestration.plan,
+      planning: orchestration.planning,
+      dispatchWarnings: orchestration.warnings,
+      orchestration: orchestration.state,
       overview,
       auto,
       models: modelOptions,
@@ -755,6 +793,10 @@ export function MonitorBall({
     log,
     modelOptions,
     monitorModel,
+    orchestration.plan,
+    orchestration.planning,
+    orchestration.state,
+    orchestration.warnings,
     overview,
     sessionViews,
     suggestions,
@@ -784,6 +826,21 @@ export function MonitorBall({
         void askXiaow(action.text.trim());
         return;
       }
+      if (action.type === "dispatch-confirm") {
+        void orchestration.confirmDispatch({
+          mode: action.mode === "auto" ? "auto" : "build",
+          concurrency: typeof action.concurrency === "number" ? action.concurrency : 4,
+        });
+        return;
+      }
+      if (action.type === "dispatch-cancel") {
+        orchestration.cancelPlan();
+        return;
+      }
+      if (action.type === "orchestration-cancel") {
+        orchestration.cancelOrchestration();
+        return;
+      }
       if (action.type === "open-archived" && typeof action.sessionId === "string") {
         void openArchivedSession(action.sessionId);
         return;
@@ -803,6 +860,9 @@ export function MonitorBall({
     nudge,
     onOpenSession,
     openArchivedSession,
+    orchestration.cancelOrchestration,
+    orchestration.cancelPlan,
+    orchestration.confirmDispatch,
     suggestions,
     toggleAuto,
   ]);
