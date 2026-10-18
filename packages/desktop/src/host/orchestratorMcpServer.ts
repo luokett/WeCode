@@ -14,8 +14,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import type { WindowHostControllerTaskRow } from "@zcode/shared/zcode-protocol-v4";
 import type { ZCodeAgentMcpServer } from "@zcode/shared";
 import type { IWindowControllerService, IZCodeTaskService } from "@zcode/services";
@@ -473,6 +472,43 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
+/** 把 Web 标准 handler 的 Request/Response 接到 Node http 上（含 SSE 流式响应）。 */
+async function serveNodeRequest(
+  handler: { fetch(request: Request): Promise<Response> },
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const url = new URL(req.url ?? "/", "http://127.0.0.1");
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (Array.isArray(value)) value.forEach((item) => headers.append(name, item));
+    else if (value !== undefined) headers.set(name, value);
+  }
+  const method = req.method ?? "GET";
+  const body =
+    method === "POST" || method === "PUT" || method === "PATCH" ? await readBody(req) : undefined;
+  const request = new Request(url.toString(), {
+    method,
+    headers,
+    ...(body !== undefined ? { body } : {}),
+    ...(method === "POST" ? { duplex: "half" } : {}),
+  } as RequestInit);
+  const response = await handler.fetch(request);
+  res.statusCode = response.status;
+  response.headers.forEach((value, key) => res.setHeader(key, value));
+  if (!response.body) {
+    res.end();
+    return;
+  }
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    res.write(Buffer.from(value));
+  }
+  res.end();
+}
+
 /**
  * 启动编排器 MCP HTTP server。返回 dispose 用于 host 退出时清理。
  * 启动成功后会把配置写入 services 的单例，xiaow 工作区的 createTask 自动挂载。
@@ -481,11 +517,12 @@ export async function startOrchestratorMcpServer(
   runtime: OrchestratorMcpRuntime,
   logger: { info(message: string): void; warn(message: string): void },
 ): Promise<{ dispose(): void }> {
-  const server = new McpServer({ name: "xiaow-orchestrator", version: "1.0.0" });
-  registerTools(server, runtime);
-
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-  await server.connect(transport);
+  // v2 handler：每次请求创建独立 McpServer，自带 modern/legacy 路由，和 agent 侧 2.0 客户端同版本。
+  const handler = createMcpHandler(() => {
+    const server = new McpServer({ name: "xiaow-orchestrator", version: "1.0.0" });
+    registerTools(server, runtime);
+    return server;
+  });
 
   const token = randomBytes(24).toString("hex");
   const httpServer = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -505,11 +542,7 @@ export async function startOrchestratorMcpServer(
         return;
       }
       try {
-        const parsedBody =
-          req.method === "POST" && req.headers["content-type"]?.includes("application/json")
-            ? JSON.parse(await readBody(req))
-            : undefined;
-        await transport.handleRequest(req, res, parsedBody);
+        await serveNodeRequest(handler, req, res);
       } catch (error) {
         logger.warn(`[orchestrator-mcp] request failed: ${String(error).slice(0, 200)}`);
         if (!res.headersSent) res.writeHead(500).end();
@@ -533,8 +566,6 @@ export async function startOrchestratorMcpServer(
     url,
     headers: [{ name: "Authorization", value: `Bearer ${token}` }],
     isolation: "workspace",
-    // host 内置的是 SDK 1.29 的 server；agent 侧客户端是 2.0，显式走 legacy 协议。
-    protocolVersion: "legacy",
     timeoutMs: (MAX_ASK_TIMEOUT_SECONDS + 60) * 1000,
   };
   setOrchestratorMcpServer(config);
@@ -547,7 +578,7 @@ export async function startOrchestratorMcpServer(
       disposed = true;
       setOrchestratorMcpServer(null);
       httpServer.close();
-      void transport.close().catch(() => undefined);
+      void handler.close().catch(() => undefined);
     },
   };
 }
