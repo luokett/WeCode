@@ -20,6 +20,9 @@ export interface MoniAdoptionRecord {
   workspaceIdentity?: string;
   title: string;
   adoptedAt: number;
+  /** 接管时/最近一次追问得到的最后助手输出，面板直接读取，避免轮询唤醒旧会话。 */
+  lastOutput?: string;
+  outputAt?: number;
 }
 
 export interface MoniActivityEntry {
@@ -72,6 +75,20 @@ export function writeMoniAdoptions(records: MoniAdoptionRecord[]): void {
 
 export function findMoniAdoption(taskId: string): MoniAdoptionRecord | undefined {
   return readMoniAdoptions().find((record) => record.taskId === taskId);
+}
+
+export function updateMoniAdoptionOutput(taskId: string, text: string): void {
+  const normalized = text.replace(/\s+/g, " ").trim().slice(0, 400);
+  if (!normalized) return;
+  const records = readMoniAdoptions();
+  const index = records.findIndex((record) => record.taskId === taskId);
+  if (index < 0) return;
+  records[index] = {
+    ...records[index]!,
+    lastOutput: normalized,
+    outputAt: Date.now(),
+  };
+  writeMoniAdoptions(records);
 }
 
 export function readMoniActivity(): MoniActivityEntry[] {

@@ -25,6 +25,7 @@ import {
   findMoniAdoption,
   MAX_ADOPTED_SESSIONS,
   readMoniAdoptions,
+  updateMoniAdoptionOutput,
   writeMoniAdoptions,
   writeMoniAskStatus,
   type MoniAdoptionRecord,
@@ -152,6 +153,21 @@ async function readSnapshot(
     } catch {
       return null;
     }
+  }
+}
+
+/** 接管时抓一次最后输出存进接管记录，面板之后只读记录，不再反复 resume 旧会话。 */
+async function rememberLastOutput(
+  runtime: OrchestratorMcpRuntime,
+  row: WindowHostControllerTaskRow,
+  taskId: string,
+): Promise<void> {
+  try {
+    const snapshot = await readSnapshot(runtime, row);
+    const reply = lastAssistantReply(snapshot, 0);
+    if (reply) updateMoniAdoptionOutput(taskId, reply);
+  } catch {
+    // 读不到输出不影响接管。
   }
 }
 
@@ -299,6 +315,7 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
         title: row.meta.title,
         text: `接管「${row.meta.title}」`,
       });
+      void rememberLastOutput(runtime, row, session_id);
       return textResult({ adopted: true, session: taskSummary(row) });
     },
   );
@@ -421,6 +438,7 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
         text: `正在和「${title}」对话`,
       });
       let outcome = "超时，仍在运行";
+      let finalReply: string | null = null;
       try {
         const deadline = sentAt + timeoutMs;
         let lastReply: string | null = null;
@@ -445,6 +463,7 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
           lastReply = lastAssistantReply(snapshot, sentAt);
           if (snapshot.meta.status === "error") {
             outcome = "报告了错误";
+            finalReply = lastReply;
             return textResult({
               status: "error",
               session: taskSummary(row),
@@ -454,6 +473,7 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
           }
           if (snapshot.meta.status === "completed" && lastReply !== null) {
             outcome = "已回复";
+            finalReply = lastReply;
             return textResult({
               status: "completed",
               session: taskSummary(row),
@@ -469,6 +489,7 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
         });
       } finally {
         writeMoniAskStatus(null);
+        if (finalReply) updateMoniAdoptionOutput(session_id, finalReply);
         appendMoniActivity({
           at: Date.now(),
           kind: "reply",
@@ -493,6 +514,7 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
       if (!row) return errorResult(`找不到会话 ${session_id}`);
       const snapshot = await readSnapshot(runtime, row);
       const reply = lastAssistantReply(snapshot, since ?? 0);
+      if (reply) updateMoniAdoptionOutput(session_id, reply);
       return textResult({
         session: taskSummary(row),
         reply,
