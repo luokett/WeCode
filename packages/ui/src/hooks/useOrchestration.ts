@@ -114,16 +114,7 @@ export function useOrchestration(params: {
     }
   }, []);
 
-  const ensureXiaowTask = useCallback(async (): Promise<{ taskId: string; workspacePath: string }> => {
-    try {
-      const taskId = localStorage.getItem("wecode.monitor.taskId") ?? "";
-      const savedPath = localStorage.getItem("wecode.monitor.taskWorkspace") ?? "";
-      if (taskId.length > 0) {
-        return { taskId, workspacePath: savedPath || xiaowWorkspacePath };
-      }
-    } catch {
-      // fall through to create
-    }
+  const createXiaowTask = useCallback(async (): Promise<{ taskId: string; workspacePath: string }> => {
     const created = await zcodeTaskService.createTask({
       workspacePath: xiaowWorkspacePath,
       ...(modelSelection ? { modelSelection } : {}),
@@ -138,6 +129,19 @@ export function useOrchestration(params: {
     return { taskId: created.taskId, workspacePath: xiaowWorkspacePath };
   }, [modelSelection, xiaowWorkspacePath, zcodeTaskService]);
 
+  const ensureXiaowTask = useCallback(async (): Promise<{ taskId: string; workspacePath: string }> => {
+    try {
+      const taskId = localStorage.getItem("wecode.monitor.taskId") ?? "";
+      const savedPath = localStorage.getItem("wecode.monitor.taskWorkspace") ?? "";
+      if (taskId.length > 0) {
+        return { taskId, workspacePath: savedPath || xiaowWorkspacePath };
+      }
+    } catch {
+      // fall through to create
+    }
+    return createXiaowTask();
+  }, [createXiaowTask, xiaowWorkspacePath]);
+
   const requestPlan = useCallback(
     async (requirement: string) => {
       const text = requirement.trim();
@@ -146,15 +150,31 @@ export function useOrchestration(params: {
       setPlan(null);
       setWarnings([]);
       try {
-        const task = await ensureXiaowTask();
-        const sentAt = Date.now();
-        await zcodeTaskService.sendPrompt({
-          taskId: task.taskId,
-          traceId: generateTraceId(task.taskId),
-          clientId: "monitor",
-          clientLabel: "monitor (orchestrator)",
-          content: buildPlanRequest(text),
-        });
+        let task = await ensureXiaowTask();
+        let sentAt = Date.now();
+        const sendPlan = (targetTaskId: string) =>
+          zcodeTaskService.sendPrompt({
+            taskId: targetTaskId,
+            traceId: generateTraceId(targetTaskId),
+            clientId: "monitor",
+            clientLabel: "monitor (orchestrator)",
+            content: buildPlanRequest(text),
+          });
+        try {
+          await sendPlan(task.taskId);
+        } catch (error) {
+          // 小w 的旧会话可能已被回收：重建一次再发。
+          if (!/sessionNotFound/i.test(String(error))) throw error;
+          try {
+            localStorage.removeItem("wecode.monitor.taskId");
+            localStorage.removeItem("wecode.monitor.taskWorkspace");
+          } catch {
+            // ignore
+          }
+          task = await createXiaowTask();
+          sentAt = Date.now();
+          await sendPlan(task.taskId);
+        }
         const nextPlan = await waitForPlan({
           taskId: task.taskId,
           workspacePath: task.workspacePath,
@@ -170,7 +190,7 @@ export function useOrchestration(params: {
         setPlanning(false);
       }
     },
-    [ensureXiaowTask, onLog, planning, zcodeTaskService],
+    [createXiaowTask, ensureXiaowTask, onLog, planning, zcodeTaskService],
   );
 
   const startQueued = useCallback(
