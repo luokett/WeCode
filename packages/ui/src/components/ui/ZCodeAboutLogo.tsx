@@ -20,6 +20,33 @@ export function ZCodeAboutLogo({ className }: { className?: string }) {
   );
 }
 
+/**
+ * 新版 WeCode 图标 W：圆角折叠造型，与应用图标一致。
+ * 用作背景/胶囊水印；比旧字标里的细长 W 更宽、更厚。
+ */
+export function WecodeWMark({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 256 218"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={cn("shrink-0 text-current", className)}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path opacity="0.3" d="M128 96 L166 190 L128 190 Z" fill="currentColor" />
+      <path
+        d="M40 30 L92 190 L128 96 L164 190 L216 30"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="46"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 export function ZCodeWordmarkLogo({ className }: { className?: string }) {
   return (
     <svg

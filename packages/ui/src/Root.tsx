@@ -49,7 +49,7 @@ import { TabStoreProvider, useTabStore, useTabStoreApi } from "@/store/TabStoreP
 import { isSettingsTab, isWorkspaceTab, type WorkspaceTabState } from "@/store/tabStore.js";
 import { logger } from "@/logger.js";
 import { RootShell } from "@/root/RootShell.js";
-import { ZCodeWordmarkLogo } from "@/components/ui/ZCodeAboutLogo.js";
+import { WecodeWMark } from "@/components/ui/ZCodeAboutLogo.js";
 import { RootWorkspaceContent } from "@/root/RootWorkspaceContent.js";
 import { resolveRootWorkspaceShellTarget } from "@/root/rootWorkspaceShellTarget.js";
 import { OccupationOnboarding } from "@/onboarding/OccupationOnboarding.js";
@@ -1348,7 +1348,7 @@ function AppBackgroundWatermark() {
       data-testid="app-background-watermark"
       className="pointer-events-none absolute inset-0 z-30 select-none overflow-hidden"
     >
-      <ZCodeWordmarkLogo className="absolute -bottom-6 -right-4 h-28 w-auto rotate-[-6deg] text-foreground opacity-[0.04]" />
+      <WecodeWMark className="absolute -bottom-6 -right-4 h-28 w-auto rotate-[-6deg] text-foreground opacity-[0.04]" />
     </div>
   );
 }
