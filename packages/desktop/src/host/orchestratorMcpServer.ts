@@ -490,11 +490,17 @@ export async function startOrchestratorMcpServer(
   const token = randomBytes(24).toString("hex");
   const httpServer = createServer((req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
+      const authPresent = typeof req.headers.authorization === "string";
+      logger.info(`[orchestrator-mcp] ${req.method} ${req.url ?? ""} auth=${authPresent ? "present" : "missing"}`);
+      res.on("finish", () => {
+        logger.info(`[orchestrator-mcp] ${req.method} ${req.url ?? ""} -> ${res.statusCode ?? 0}`);
+      });
       if (!req.url || !req.url.startsWith("/mcp")) {
         res.writeHead(404).end();
         return;
       }
       if (req.headers.authorization !== `Bearer ${token}`) {
+        logger.warn("[orchestrator-mcp] unauthorized request");
         res.writeHead(401).end();
         return;
       }
