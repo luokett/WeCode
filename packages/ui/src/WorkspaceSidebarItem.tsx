@@ -925,7 +925,6 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                 )}
 
                 <div className="flex shrink-0 items-center gap-2">
-                  {headerAction}
                   {/* {isRemoteWorkspace && isReconnectPending ? (
                     <ReconnectingRemoteWorkspaceLogTooltip
                       logs={reconnectRuntimeLogs}
@@ -1141,6 +1140,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                       </ControlHintTooltip>
                     ) : null}
                   </div>
+                  {headerAction}
                 </div>
               </div>
             </CollapsibleTrigger>

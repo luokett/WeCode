@@ -16,6 +16,8 @@ export function createDesktopPlatform(options: {
       window.zcode.getMonitorBallVisible?.() ?? Promise.resolve(false),
     setMonitorBallVisible: (visible) =>
       window.zcode.setMonitorBallVisible?.(visible) ?? Promise.resolve(),
+    onMonitorBallVisibleChanged: (handler) =>
+      window.zcode.onMonitorBallVisibleChanged?.(handler) ?? (() => {}),
     selectDirectory: () => window.zcode.selectDirectory(),
     selectFile: () => window.zcode.selectFile(),
     selectFiles: () => window.zcode.selectFiles?.() ?? Promise.resolve([]),

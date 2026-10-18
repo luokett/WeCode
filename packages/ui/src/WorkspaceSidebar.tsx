@@ -425,6 +425,11 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       cancelled = true;
     };
   }, [canToggleMoniBall, platform]);
+  useEffect(() => {
+    if (!canToggleMoniBall) return;
+    // 面板里的隐藏按钮也要让侧栏眼睛图标同步。
+    return platform?.onMonitorBallVisibleChanged?.((value) => setMoniBallVisible(value));
+  }, [canToggleMoniBall, platform]);
   const toggleMoniBall = useCallback(() => {
     setMoniBallVisible((current) => {
       const next = !current;

@@ -370,6 +370,26 @@
         background: var(--input);
         color: var(--text);
       }
+      .panel-hide {
+        flex-shrink: 0;
+        width: 24px;
+        height: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--faint);
+        cursor: pointer;
+      }
+      .panel-hide:hover {
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--text);
+      }
+      body.light .panel-hide:hover {
+        background: rgba(0, 0, 0, 0.05);
+      }
 
       .body {
         flex: 1;

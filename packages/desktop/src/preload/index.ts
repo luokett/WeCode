@@ -274,6 +274,8 @@ contextBridge.exposeInMainWorld("monitorBall", {
   resizeStart: () => ipcRenderer.send("monitor-ball:resize-start"),
   resizeEnd: () => ipcRenderer.send("monitor-ball:resize-end"),
   setExpanded: (expanded: boolean) => ipcRenderer.send("monitor-ball:expand", expanded),
+  getExpanded: () => ipcRenderer.invoke("monitor-ball:get-expanded") as Promise<boolean>,
+  hide: () => ipcRenderer.invoke("monitor-ball:set-visible", false),
   pushState: (state: unknown) => ipcRenderer.send("monitor-ball:push-state", state),
   onAction: (callback: (action: unknown) => void) => {
     const handler = (_event: unknown, action: unknown) => callback(action);
@@ -349,6 +351,11 @@ contextBridge.exposeInMainWorld("zcode", {
     ipcRenderer.invoke("monitor-ball:get-visible"),
   setMonitorBallVisible: (visible: boolean): Promise<void> =>
     ipcRenderer.invoke("monitor-ball:set-visible", visible),
+  onMonitorBallVisibleChanged: (callback: (visible: boolean) => void): (() => void) => {
+    const handler = (_event: unknown, visible: unknown) => callback(visible === true);
+    ipcRenderer.on("monitor-ball:visibility-changed", handler);
+    return () => ipcRenderer.removeListener("monitor-ball:visibility-changed", handler);
+  },
   selectDirectory: (): Promise<string | null> =>
     ipcRenderer.invoke(PlatformChannels.SelectDirectory),
   /** 打开系统文件选择框，返回选中文件路径或 null */

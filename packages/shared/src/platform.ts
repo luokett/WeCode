@@ -667,6 +667,9 @@ export interface IPlatformService {
   /** 显示/隐藏 moni 桌面悬浮球；只有 Desktop 实现 */
   setMonitorBallVisible?(visible: boolean): Promise<void>;
 
+  /** 订阅 moni 桌面悬浮球显隐变化；只有 Desktop 实现 */
+  onMonitorBallVisibleChanged?(handler: (visible: boolean) => void): () => void;
+
   /** 打开系统目录选择框，返回选中路径或 null */
   selectDirectory(): Promise<string | null>;
 

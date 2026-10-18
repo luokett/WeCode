@@ -8,8 +8,8 @@
  * 拖拽/改宽都由主进程轮询系统光标驱动，不依赖渲染层 pointermove：
  * 窗口移动会让光标相对窗口的坐标变化，事件一旦断流窗口就追不上。
  */
-import { app, ipcMain, screen } from "electron";
-import type { BrowserWindow, Rectangle } from "electron";
+import { app, BrowserWindow, ipcMain, screen } from "electron";
+import type { Rectangle } from "electron";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -163,6 +163,8 @@ export function createMonitorBallWindow(
     y: initial.y,
     width: initialWindowWidth,
     height: COLLAPSED_HEIGHT,
+    // 工具窗口：从任务栏和 Alt+Tab 中排除，任务栏悬停预览也不会把它当成独立页面。
+    type: "toolbar",
     frame: false,
     transparent: true,
     // 显式声明全透明背景：缺省值在部分 Windows/显卡组合下会被当成不透明黑底。
@@ -430,6 +432,12 @@ export function createMonitorBallWindow(
   const setVisible = (next: boolean): void => {
     visible = next;
     writeStoredVisible(next);
+    // 侧栏的眼睛图标与面板隐藏按钮保持同步。
+    for (const candidate of BrowserWindow.getAllWindows()) {
+      if (!candidate.isDestroyed()) {
+        candidate.webContents.send("monitor-ball:visibility-changed", next);
+      }
+    }
     if (win.isDestroyed()) return;
     if (next) {
       win.setAlwaysOnTop(true, "screen-saver");
@@ -519,6 +527,8 @@ export function createMonitorBallWindow(
   });
 
   ipcMain.on(CHANNELS.expand, (_event, value: unknown) => setExpanded(value === true));
+  ipcMain.removeHandler("monitor-ball:get-expanded");
+  ipcMain.handle("monitor-ball:get-expanded", () => expanded);
   win.once("closed", () => {
     stopWidthAnimation();
     stopHeightShrink();

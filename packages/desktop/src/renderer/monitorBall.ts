@@ -103,6 +103,8 @@ declare global {
       resizeStart(): void;
       resizeEnd(): void;
       setExpanded(expanded: boolean): void;
+      getExpanded(): Promise<boolean>;
+      hide(): Promise<void>;
     };
   }
 }
@@ -136,6 +138,14 @@ root.innerHTML = `
       <div class="modelbar">
         <label for="modelSel">模型</label>
         <select id="modelSel"></select>
+        <button class="panel-hide" id="panelHide" type="button" aria-label="隐藏悬浮球" title="隐藏悬浮球">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/>
+            <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/>
+            <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/>
+            <path d="m2 2 20 20"/>
+          </svg>
+        </button>
       </div>
       <div class="body" id="body">
         <div class="dispatch" id="dispatch" style="display: none"></div>
@@ -499,6 +509,12 @@ document.getElementById("closeBtn")!.addEventListener("click", (event) => {
   setExpanded(false);
 });
 
+document.getElementById("panelHide")!.addEventListener("click", (event) => {
+  event.stopPropagation();
+  // 面板里的关闭 = 隐藏整个悬浮球，不只是收起面板。
+  void api?.hide();
+});
+
 const askInput = document.getElementById("askInput") as HTMLInputElement;
 const askSend = document.getElementById("askSend") as HTMLButtonElement;
 
@@ -597,4 +613,15 @@ api?.onState((next) => {
   render();
 });
 render();
+// 渲染层重载后与主进程的展开状态对齐，避免出现“点不动”的窗口/面板错位。
+void api
+  ?.getExpanded()
+  .then((value) => {
+    if (value !== true) return;
+    expanded = true;
+    shell.classList.add("open");
+    panel.classList.add("open");
+    panel.setAttribute("aria-hidden", "false");
+  })
+  .catch(() => undefined);
 api?.ready();
