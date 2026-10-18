@@ -18,13 +18,28 @@ Remotion 不重复内置：`video-shotcraft` 插件已经带了镜头配方卡�
 
 结论：**技能和模板内置，运行时按需安装/复用本机浏览器**。`scripts/doctor.mjs` 会检查缺什么。
 
+## 首次使用：引导式安装
+
+安装包只带方法论和技能，不带 openfilm / ffmpeg / Chromium 运行时。第一次做视频时：
+
+```bash
+# 1. 只检查，不下载
+powershell -ExecutionPolicy Bypass -File <插件目录>/scripts/setup-video-tools.ps1 -Check
+
+# 2. 把清单和体积给用户看，得到明确同意后
+powershell -ExecutionPolicy Bypass -File <插件目录>/scripts/setup-video-tools.ps1 -Yes
+```
+
+安装到 `~/.wecode/video-tools`，不修改系统 PATH。之后统一用
+`%USERPROFILE%\.wecode\video-tools\bin\openfilm.cmd`。
+
 ## 快速自检
 
 ```bash
 node <插件目录>/scripts/doctor.mjs
 ```
 
-输出 Node、ffmpeg、Edge/Chrome、openfilm Chromium 缓存、Remotion 安装情况，以及建议动作。
+输出本地工具、Node、ffmpeg、Edge/Chrome、openfilm Chromium、Remotion 的状态与建议动作。
 
 ## 许可
 

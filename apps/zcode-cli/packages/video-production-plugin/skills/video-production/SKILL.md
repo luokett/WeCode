@@ -18,6 +18,19 @@ description: 产品宣传片/演示视频的制作方法论。Use when the user 
 
 工具细节、安装与路径见 `references/toolchain.md`。
 
+## 一·五、首次使用：先做环境引导（硬性规则）
+
+WeCode 安装包**不内置** openfilm / ffmpeg / Chromium。第一次做视频时：
+
+1. 运行 `node <插件目录>/scripts/doctor.mjs`（或 `setup-video-tools.ps1 -Check`）。
+2. 缺工具时，把“缺什么、多大、从哪下、装到哪”列给用户，**明确询问是否安装**。
+3. **只有用户明确同意后**，才运行 `setup-video-tools.ps1 -Yes`。
+4. 安装完成后复检，之后统一用
+   `%USERPROFILE%\.wecode\video-tools\bin\openfilm.cmd` 代替 `npx openfilm`。
+5. 用户拒绝时，给出手动安装命令后停止，不要反复劝。
+
+**未经同意不得下载/安装任何东西。** 完整流程见 `references/guided-setup.md`。
+
 ## 二、四步流程
 
 ### 1. 采集事实（不要只看旧截图）

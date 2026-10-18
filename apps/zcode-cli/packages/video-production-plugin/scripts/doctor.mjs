@@ -1,22 +1,43 @@
 #!/usr/bin/env node
 /**
- * 视频工具链自检：Node / npx / ffmpeg / Edge-Chrome / openfilm Chromium / Remotion。
+ * 视频工具链自检：本地引导安装 / Node / npx / ffmpeg / Edge-Chrome / openfilm Chromium / Remotion。
  * 只检查，不安装、不联网。
  *
  *   node scripts/doctor.mjs
  *   node scripts/doctor.mjs --json
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 
 const json = process.argv.includes("--json");
 const results = [];
-const add = (name, ok, detail, action = "") => results.push({ name, ok, detail, action });
+const add = (name, ok, detail, action = "", optional = false) =>
+  results.push({ name, ok, detail, action, optional });
 
 const run = (cmd, args) =>
   execFileSync(cmd, args, { encoding: "utf8", timeout: 15000, shell: process.platform === "win32" });
+
+// 本地引导安装目录
+const toolsDir = join(homedir(), ".wecode", "video-tools");
+const localOpenfilm = join(toolsDir, "bin", "openfilm.cmd");
+const localFfmpeg = join(toolsDir, "bin", "ffmpeg.exe");
+const localConfig = join(toolsDir, "config.json");
+let localBrowser = "";
+try {
+  localBrowser = JSON.parse(readFileSync(localConfig, "utf8")).chromium || "";
+} catch {}
+add(
+  "本地视频工具",
+  existsSync(localOpenfilm) && existsSync(localFfmpeg),
+  existsSync(localOpenfilm) && existsSync(localFfmpeg)
+    ? `已安装：${toolsDir}${localBrowser ? `（浏览器 ${localBrowser}）` : ""}`
+    : `未安装：${toolsDir}`,
+  existsSync(localOpenfilm) && existsSync(localFfmpeg)
+    ? ""
+    : "运行 scripts/setup-video-tools.ps1 -Check；征得用户同意后加 -Yes",
+);
 
 // Node
 const major = Number(process.versions.node.split(".")[0]);
@@ -30,7 +51,7 @@ try {
 }
 
 // ffmpeg
-const ffCandidates = ["ffmpeg", "D:\\VideoTools\\ffmpeg\\bin\\ffmpeg.exe"];
+const ffCandidates = ["ffmpeg", "D:\\VideoTools\\ffmpeg\\bin\\ffmpeg.exe", localFfmpeg];
 let ff = null;
 for (const c of ffCandidates) {
   try {
@@ -39,12 +60,7 @@ for (const c of ffCandidates) {
     break;
   } catch {}
 }
-add(
-  "ffmpeg",
-  !!ff,
-  ff ? `${ff.path} · ${ff.version}` : "not found",
-  ff ? "" : "安装 ffmpeg 或加入 PATH",
-);
+add("ffmpeg", !!ff, ff ? `${ff.path} · ${ff.version}` : "not found", ff ? "" : "运行引导安装，或安装 ffmpeg 并加入 PATH");
 
 // Chrome / Edge
 const browsers = [
@@ -58,10 +74,10 @@ add(
   "Chrome/Edge",
   found.length > 0,
   found.map(([n, p]) => `${n}: ${p}`).join(" | ") || "not found",
-  found.length ? "" : "安装 Edge/Chrome，供 Remotion 复用",
+  found.length ? "" : "安装 Edge/Chrome，供 openfilm / Remotion 复用",
 );
 
-// openfilm 的 headless Chromium
+// openfilm 的 headless Chromium（有系统浏览器时可跳过）
 const msPlaywright = join(process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"), "ms-playwright");
 let ofBrowsers = [];
 try {
@@ -69,9 +85,10 @@ try {
 } catch {}
 add(
   "openfilm Chromium",
-  ofBrowsers.length > 0,
-  ofBrowsers.join(", ") || "not downloaded",
-  ofBrowsers.length ? "" : "首次 openfilm 运行会自动下载；国内设置 PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright",
+  ofBrowsers.length > 0 || found.length > 0,
+  ofBrowsers.join(", ") || (found.length ? "复用系统浏览器" : "not downloaded"),
+  ofBrowsers.length || found.length ? "" : "首次 openfilm 运行会按需下载；国内设置 PLAYWRIGHT_DOWNLOAD_HOST",
+  true,
 );
 
 // Remotion（只检查，不随客户端打包）
@@ -86,6 +103,7 @@ add(
   !!rem,
   rem || "not installed",
   rem ? "" : "需要时在模板目录 npm install（不要随商业客户端打包）",
+  true,
 );
 
 if (json) {
@@ -96,4 +114,4 @@ if (json) {
   }
 }
 
-process.exit(results.every((r) => r.ok) ? 0 : 1);
+process.exit(results.every((r) => r.ok || r.optional) ? 0 : 1);
