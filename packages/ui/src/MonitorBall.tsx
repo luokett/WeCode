@@ -490,7 +490,6 @@ export function MonitorBall({
   const orchestration = useOrchestration({
     workspacePath,
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
-    tasks,
     xiaowWorkspacePath,
     ...(selectedModelSelection ? { modelSelection: selectedModelSelection } : {}),
     zcodeTaskService,

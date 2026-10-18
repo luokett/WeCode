@@ -15,7 +15,6 @@ import {
   type ZCodeTaskMeta,
 } from "@zcode/shared";
 import type { IWindowControllerService, IZCodeTaskService } from "@zcode/services";
-import { getTaskListRowActivity } from "@/v4/taskListRowActivity.js";
 
 const STORAGE_KEY = "wecode.monitor.orchestration.v1";
 const MAX_MODULES = 8;
@@ -75,7 +74,6 @@ export interface OrchestrationController {
 export function useOrchestration(params: {
   workspacePath: string;
   workspaceIdentity?: string;
-  tasks: readonly ZCodeTaskMeta[];
   xiaowWorkspacePath: string;
   modelSelection?: ModelSelection;
   zcodeTaskService: IZCodeTaskService;
@@ -85,7 +83,6 @@ export function useOrchestration(params: {
   const {
     workspacePath,
     workspaceIdentity,
-    tasks,
     xiaowWorkspacePath,
     modelSelection,
     zcodeTaskService,
@@ -100,8 +97,6 @@ export function useOrchestration(params: {
 
   const stateRef = useRef<OrchestrationState | null>(state);
   const checkingRef = useRef(false);
-  const tasksRef = useRef(tasks);
-  tasksRef.current = tasks;
 
   const persist = useCallback((next: OrchestrationState | null) => {
     stateRef.current = next;
@@ -286,7 +281,54 @@ export function useOrchestration(params: {
     persist(null);
   }, [onLog, persist]);
 
+  const nudgeModule = useCallback(
+    async (module: OrchestrationModuleState, reason: string) => {
+      if (!module.sessionId) return;
+      const current = stateRef.current;
+      if (!current || !windowControllerService) return;
+      try {
+        await windowControllerService.mutateTask({
+          address: {
+            workspacePath: current.workspacePath,
+            ...(current.workspaceIdentity ? { workspaceIdentity: current.workspaceIdentity } : {}),
+            taskId: module.sessionId,
+          },
+          mutation: {
+            kind: "send-prompt",
+            content: buildOrchestratorNudge(module, reason),
+            clientLabel: "monitor (orchestrator)",
+          },
+        });
+        module.attempts += 1;
+        module.lastActionAt = Date.now();
+        module.status = "running";
+        onLog(`督促模块：${module.title}（第 ${module.attempts} 次）`, "auto");
+      } catch (error) {
+        module.status = "blocked";
+        module.lastReport = `督促失败：${String(error).slice(0, 80)}`;
+        onLog(`模块「${module.title}」督促失败`, "error");
+      }
+    },
+    [onLog, windowControllerService],
+  );
+
   // ── 巡检：启动排队模块、检查完成/失败、按需督促 ─────────────────
+  const getModuleSnapshot = useCallback(
+    async (taskId: string, targetWorkspacePath: string) => {
+      try {
+        return await zcodeTaskService.getTaskSnapshot({
+          taskId,
+          workspacePath: targetWorkspacePath,
+          messageLimit: 20,
+          byteBudget: 120_000,
+        });
+      } catch {
+        return null;
+      }
+    },
+    [zcodeTaskService],
+  );
+
   const tick = useCallback(async () => {
     if (checkingRef.current) return;
     const current = stateRef.current;
@@ -301,13 +343,12 @@ export function useOrchestration(params: {
     let changed = false;
     for (const module of next.modules) {
       if ((module.status !== "running" && module.status !== "review") || !module.sessionId) continue;
-      const task = tasksRef.current.find((candidate) => candidate.taskId === module.sessionId);
-      if (!task) continue;
-      const activity = getTaskListRowActivity(task);
-      const phase = activity?.phase ?? "";
+      const snapshot = await getModuleSnapshot(module.sessionId, next.workspacePath);
+      if (!snapshot) continue;
       const pending =
-        task.pendingInteraction != null ||
-        (Array.isArray(activity?.pendingInteractions) && activity.pendingInteractions.length > 0);
+        (snapshot.runtime?.pendingPermissions?.length ?? 0) > 0 ||
+        (snapshot.runtime?.pendingElicitations?.length ?? 0) > 0;
+      const status = snapshot.meta.status;
 
       if (pending) {
         const wasReview = module.lastReport === "会话在等待主人确认";
@@ -327,7 +368,7 @@ export function useOrchestration(params: {
         changed = true;
       }
 
-      if (phase === "error" || phase === "completedInterrupted" || task.status === "error") {
+      if (status === "error") {
         if (now - module.lastActionAt < NUDGE_GAP_MS) continue;
         if (module.attempts >= MAX_ATTEMPTS) {
           module.status = "blocked";
@@ -341,12 +382,13 @@ export function useOrchestration(params: {
         continue;
       }
 
-      if (phase === "completedSuccess" || (phase === "" && task.status === "completed")) {
-        const report = await readLastAssistantReport(
-          module.sessionId,
-          next.workspacePath,
-          zcodeTaskService,
-        );
+      if (status === "completed") {
+        const report =
+          snapshot.messages
+            .slice()
+            .reverse()
+            .find((message) => message.role === "assistant" && message.content.trim().length > 0)
+            ?.content ?? "";
         if (report.includes("[[MODULE_BLOCKED]]")) {
           module.status = "blocked";
           module.lastReport = extractMarkerText(report, "[[MODULE_BLOCKED]]") || "模块报告阻塞";
@@ -388,38 +430,7 @@ export function useOrchestration(params: {
       const pumped = await startQueued(next);
       if (pumped !== next) persist(pumped);
     }
-  }, [onLog, persist, startQueued, zcodeTaskService]);
-
-  const nudgeModule = useCallback(
-    async (module: OrchestrationModuleState, reason: string) => {
-      if (!module.sessionId) return;
-      const current = stateRef.current;
-      if (!current || !windowControllerService) return;
-      try {
-        await windowControllerService.mutateTask({
-          address: {
-            workspacePath: current.workspacePath,
-            ...(current.workspaceIdentity ? { workspaceIdentity: current.workspaceIdentity } : {}),
-            taskId: module.sessionId,
-          },
-          mutation: {
-            kind: "send-prompt",
-            content: buildOrchestratorNudge(module, reason),
-            clientLabel: "monitor (orchestrator)",
-          },
-        });
-        module.attempts += 1;
-        module.lastActionAt = Date.now();
-        module.status = "running";
-        onLog(`督促模块：${module.title}（第 ${module.attempts} 次）`, "auto");
-      } catch (error) {
-        module.status = "blocked";
-        module.lastReport = `督促失败：${String(error).slice(0, 80)}`;
-        onLog(`模块「${module.title}」督促失败`, "error");
-      }
-    },
-    [onLog, windowControllerService],
-  );
+  }, [getModuleSnapshot, nudgeModule, onLog, persist, startQueued]);
 
   const tickRef = useRef(tick);
   tickRef.current = tick;
@@ -616,28 +627,6 @@ function buildOrchestratorNudge(module: OrchestrationModuleState, reason: string
 }
 
 // ── 快照/持久化 ─────────────────────────────────────────────────
-
-async function readLastAssistantReport(
-  taskId: string,
-  workspacePath: string,
-  zcodeTaskService: IZCodeTaskService,
-): Promise<string> {
-  try {
-    const snapshot = await zcodeTaskService.getTaskSnapshot({
-      taskId,
-      workspacePath,
-      messageLimit: 20,
-      byteBudget: 120_000,
-    });
-    const assistant = snapshot?.messages
-      .slice()
-      .reverse()
-      .find((message) => message.role === "assistant" && message.content.trim().length > 0);
-    return assistant?.content ?? "";
-  } catch {
-    return "";
-  }
-}
 
 function extractMarkerText(report: string, marker: string): string {
   const index = report.lastIndexOf(marker);
