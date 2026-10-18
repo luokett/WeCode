@@ -387,6 +387,26 @@ export function useOrchestration(params: {
         changed = true;
       }
 
+      // 应用重启/会话被回收后，任务可能残留 running 但没有活跃 turn：
+      // 超过 2 分钟没有任何更新就按中断处理，督促一次让它继续。
+      const staleRunning =
+        status === "running" &&
+        snapshot.runtime?.activeTurnKind === undefined &&
+        now - snapshot.meta.updatedAt > 120_000;
+      if (staleRunning) {
+        if (now - module.lastActionAt < NUDGE_GAP_MS) continue;
+        if (module.attempts >= MAX_ATTEMPTS) {
+          module.status = "blocked";
+          module.lastReport = "长时间无活动，需要主人决定";
+          changed = true;
+          onLog(`模块「${module.title}」长时间无活动，已升级`, "error");
+        } else {
+          await nudgeModule(module, "上一轮因应用重启或长时间无活动而中断，请检查当前状态后继续。");
+          changed = true;
+        }
+        continue;
+      }
+
       if (status === "error") {
         if (now - module.lastActionAt < NUDGE_GAP_MS) continue;
         if (module.attempts >= MAX_ATTEMPTS) {
