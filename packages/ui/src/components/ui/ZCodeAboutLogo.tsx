@@ -20,33 +20,6 @@ export function ZCodeAboutLogo({ className }: { className?: string }) {
   );
 }
 
-/**
- * 新版 WeCode 图标 W：圆角折叠造型，与应用图标一致。
- * 用作背景/胶囊水印；比旧字标里的细长 W 更宽、更厚。
- */
-export function WecodeWMark({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 256 218"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={cn("shrink-0 text-current", className)}
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path opacity="0.3" d="M128 96 L166 190 L128 190 Z" fill="currentColor" />
-      <path
-        d="M40 30 L92 190 L128 96 L164 190 L216 30"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="46"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
 export function ZCodeWordmarkLogo({ className }: { className?: string }) {
   return (
     <svg
@@ -59,15 +32,19 @@ export function ZCodeWordmarkLogo({ className }: { className?: string }) {
       aria-hidden="true"
       focusable="false"
     >
-      {/* WeCode 字标：W 用与图标同构的圆角折线造型，其余字母沿用几何方块风 */}
-      <path
-        d="M6 4 L15 44 L24 22 L33 44 L42 4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="10"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
+      {/* 首字母 W：模型设置/应用图标同款的新版圆角折叠 W，缩放进旧字标的 W 槽；
+          其余 ECODE 字母保持原样。 */}
+      <g transform="translate(1 1.37) scale(0.233)">
+        <path opacity="0.3" d="M128 96 L166 190 L128 190 Z" fill="currentColor" />
+        <path
+          d="M40 30 L92 190 L128 96 L164 190 L216 30"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="46"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      </g>
       <path
         d="M64 10 H95 V52 H64 Z M73 19 H86 V27 H73 Z M73 36 H95 V45 H73 Z"
         fill="currentColor"
