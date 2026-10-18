@@ -282,6 +282,11 @@ contextBridge.exposeInMainWorld("monitorBall", {
     ipcRenderer.on("monitor-ball:action-forward", handler);
     return () => ipcRenderer.removeListener("monitor-ball:action-forward", handler);
   },
+  onOrchestrationTick: (callback: () => void) => {
+    const handler = () => callback();
+    ipcRenderer.on("monitor-orchestration:tick", handler);
+    return () => ipcRenderer.removeListener("monitor-orchestration:tick", handler);
+  },
 });
 
 contextBridge.exposeInMainWorld("zcode", {

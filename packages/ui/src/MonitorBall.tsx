@@ -48,6 +48,7 @@ interface MonitorBallWindowBridge {
     mode?: string;
     concurrency?: number;
   }) => void): () => void;
+  onOrchestrationTick?: (callback: () => void) => () => void;
 }
 function monitorBallBridge(): MonitorBallWindowBridge | undefined {
   return (window as unknown as { monitorBall?: MonitorBallWindowBridge }).monitorBall;
@@ -760,6 +761,14 @@ export function MonitorBall({
       zcodeTaskService,
     ],
   );
+
+  // 主进程每 10s 唤醒一次巡检，避免主窗口最小化后渲染层定时器被节流。
+  useEffect(() => {
+    const bridge = monitorBallBridge();
+    return bridge?.onOrchestrationTick?.(() => {
+      void orchestration.tickNow();
+    });
+  }, [orchestration.tickNow]);
 
   // 桌面悬浮球（独立置顶窗口）：推送状态过去，并接收它转发回来的动作。
   // 存在桌面窗口时，应用内的球不再显示（避免出现两个小w）。

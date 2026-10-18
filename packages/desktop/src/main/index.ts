@@ -2584,7 +2584,19 @@ app.whenReady().then(async () => {
       }
     },
   });
-  app.on("before-quit", () => monitorBall.destroy());
+  // 小w 编排巡检：主进程每 10s 唤醒主窗口渲染层的 tick。
+  // 主窗口最小化后 Chromium 会节流渲染层定时器，巡检不能依赖渲染层自己的 interval。
+  const orchestrationTick = setInterval(() => {
+    for (const candidate of getApplicationWindowsExcludingCuaIndicator()) {
+      if (candidate.isDestroyed()) continue;
+      candidate.webContents.send("monitor-orchestration:tick");
+    }
+  }, 10_000);
+  orchestrationTick.unref?.();
+  app.on("before-quit", () => {
+    clearInterval(orchestrationTick);
+    monitorBall.destroy();
+  });
 
   const primaryWindow = getApplicationWindowsExcludingCuaIndicator()[0];
   if (primaryWindow) {

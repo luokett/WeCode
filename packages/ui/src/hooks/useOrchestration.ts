@@ -69,6 +69,8 @@ export interface OrchestrationController {
   confirmDispatch: (options: { mode: "build" | "auto"; concurrency: number }) => Promise<void>;
   cancelPlan: () => void;
   cancelOrchestration: () => void;
+  /** 主进程定时唤醒：渲染层被节流时仍能巡检。 */
+  tickNow: () => Promise<void>;
 }
 
 export function useOrchestration(params: {
@@ -476,6 +478,7 @@ export function useOrchestration(params: {
     confirmDispatch,
     cancelPlan,
     cancelOrchestration,
+    tickNow: tick,
   };
 }
 
