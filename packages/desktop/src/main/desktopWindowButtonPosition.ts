@@ -109,7 +109,7 @@ export function syncWindowControlsOverlayForZoomLevel(
         ),
       );
     } catch {
-      // 没有启用 titleBarOverlay 的窗口（小w 悬浮球这类 frameless 辅助窗口）没有原生窗控
+      // 没有启用 titleBarOverlay 的窗口（moni 悬浮球这类 frameless 辅助窗口）没有原生窗控
       // 可同步。这里是缩放 IPC 的公共路径，不能让"某个窗口没开 overlay"把主进程打崩。
       return;
     }

@@ -1940,7 +1940,7 @@ const windowHostControllerRuntime = createWindowHostControllerRuntime({
   },
 });
 
-// 小w 编排器 MCP：host 内置 HTTP 端点，仅注入 xiaow 工作区的任务。
+// moni 编排器 MCP：host 内置 HTTP 端点，仅注入 moni 工作区的任务。
 void startOrchestratorMcpServer(windowHostControllerRuntime, logger)
   .then((handle) => {
     process.once("exit", () => handle.dispose());

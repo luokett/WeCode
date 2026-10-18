@@ -383,6 +383,6 @@ export type { GenUiPrepareParams } from "./gen-ui/contract.js";
 export {
   appendOrchestratorMcpServer,
   getOrchestratorMcpServer,
-  isXiaowWorkspacePath,
+  isMoniWorkspacePath,
   setOrchestratorMcpServer,
 } from "./orchestrator/orchestratorMcp.js";

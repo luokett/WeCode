@@ -1606,7 +1606,7 @@ function getApplicationWindowsExcludingCuaIndicator(): BrowserWindow[] {
     (win) =>
       !win.isDestroyed() &&
       !windowsCuaOperationIndicator.ownsWindow(win) &&
-      // 小w 悬浮球不是应用主窗口：activate / 复用逻辑不能把它当主界面
+      // moni 悬浮球不是应用主窗口：activate / 复用逻辑不能把它当主界面
       !win.webContents.getURL().includes("monitor-ball"),
   );
 }
@@ -2564,7 +2564,7 @@ app.whenReady().then(async () => {
   logger.info("[startup] 创建主窗口");
   await primaryWindowCoordinator.ensurePrimaryWindow("app-ready");
 
-  // 小w 桌面悬浮球：透明、无边框、始终置顶的独立窗口。
+  // moni 桌面悬浮球：透明、无边框、始终置顶的独立窗口。
   // 它不启动 host/CLI；状态由主窗口渲染层 push，动作经 main 转发回主窗口执行。
   const monitorBall = createMonitorBallWindow({
     BrowserWindow: ElectronBrowserWindow,
@@ -2584,7 +2584,7 @@ app.whenReady().then(async () => {
       }
     },
   });
-  // 小w 编排巡检：主进程每 10s 唤醒主窗口渲染层的 tick。
+  // moni 编排巡检：主进程每 10s 唤醒主窗口渲染层的 tick。
   // 主窗口最小化后 Chromium 会节流渲染层定时器，巡检不能依赖渲染层自己的 interval。
   const orchestrationTick = setInterval(() => {
     for (const candidate of getApplicationWindowsExcludingCuaIndicator()) {

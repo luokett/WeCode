@@ -258,7 +258,7 @@ window.addEventListener("DOMContentLoaded", updateRendererProcessTitle, {
  * 通过 MessagePort RPC 访问，不再经过此 bridge。
  */
 /**
- * 小w 桌面悬浮球：独立窗口与本窗口共用的极简 IPC。
+ * moni 桌面悬浮球：独立窗口与本窗口共用的极简 IPC。
  * 球窗口没有服务访问权，状态/动作都要经 main 转发。
  */
 contextBridge.exposeInMainWorld("monitorBall", {

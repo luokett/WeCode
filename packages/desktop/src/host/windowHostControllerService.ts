@@ -700,11 +700,11 @@ export function createWindowHostControllerRuntime(options: {
     service,
     createAttachmentService,
     replaceDisconnectedSource,
-    /** 小w 编排器：读取当前 Controller 投影里的全部任务行。 */
+    /** moni 编排器：读取当前 Controller 投影里的全部任务行。 */
     listProjectedTasks(): ReturnType<typeof projection.getTasks> {
       return projection.getTasks();
     },
-    /** 小w 编排器：按任务地址解析所属 source 的 task service（用于快照/恢复）。 */
+    /** moni 编排器：按任务地址解析所属 source 的 task service（用于快照/恢复）。 */
     resolveTaskService(params: { workspacePath: string; workspaceIdentity?: string }): {
       taskService: IZCodeTaskService;
       scope: WindowHostControllerSourceScope;

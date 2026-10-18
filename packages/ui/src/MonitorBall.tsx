@@ -24,12 +24,12 @@ import { decodeCustomModelValue } from "@/lib/zcodeCustomModelValue.js";
 import { getTaskListRowActivity } from "@/v4/taskListRowActivity.js";
 
 /**
- * 小 w —— 应用内的全局替身（悬浮球 + 对话框）。
+ * moni —— 应用内的全局替身（悬浮球 + 对话框）。
  *
  * 能做什么：
  * - 看到**所有工作区**的会话状态（running / 等待用户 / 中断 / 出错 / 完成）；
  * - 判定"疑似中断/出错且无人等待"的会话，可手动或自动投递催跑；
- * - 有自己的模型选择（后续"小w 对话"用），可拖动、位置记忆。
+ * - 有自己的模型选择（后续"moni 对话"用），可拖动、位置记忆。
  *
  * 自动督促怎么投递：`mutateTask({ kind: "send-prompt" })` → host `taskService.sendPrompt`。
  * 因为 sendPrompt 产生的是**用户消息**，运行时无法打 synthetic(monitor) 标记，所以投递文本
@@ -137,9 +137,9 @@ export function MonitorBall({
     zgateService,
   } = useBaseWorkspaceServices();
   const { settings: appSettings } = useSettings();
-  // 小w 的对话固定放在应用自有的 xiaow 工作区（侧栏里是独立项目）。
-  // 识别默认工作区 .../.wecode/workspace/<name>，取同级 xiaow；识别不到就用当前工作区。
-  const xiaowWorkspacePath = useMemo(() => {
+  // moni 的对话固定放在应用自有的 moni 工作区（侧栏里是独立项目）。
+  // 识别默认工作区 .../.wecode/workspace/<name>，取同级 moni；识别不到就用当前工作区。
+  const moniWorkspacePath = useMemo(() => {
     const candidates = [
       ...(appSettings?.lastWorkspaceSession ?? []).map((entry) => entry.workspacePath),
       workspacePath,
@@ -149,10 +149,10 @@ export function MonitorBall({
     );
     if (!base) return workspacePath;
     const separator = base.includes("\\") ? "\\" : "/";
-    return `${base.slice(0, base.lastIndexOf(separator))}${separator}xiaow`;
+    return `${base.slice(0, base.lastIndexOf(separator))}${separator}moni`;
   }, [appSettings?.lastWorkspaceSession, workspacePath]);
   const policyConfig = useMemo(readDevPolicyConfig, []);
-  // 小w 自己的对话不参与监控/催促，否则它会把自己当成待处理会话。
+  // moni 自己的对话不参与监控/催促，否则它会把自己当成待处理会话。
   // 旧会话可能已失效并重建，所以记录全部历史 id。
   const [monitorTaskIds, setMonitorTaskIds] = useState<string[]>(() => {
     try {
@@ -181,7 +181,7 @@ export function MonitorBall({
     });
   }, []);
 
-  // 旧会话（已归档）：小w 有权限把它们重新取消归档并打开。
+  // 旧会话（已归档）：moni 有权限把它们重新取消归档并打开。
   const [archivedSessions, setArchivedSessions] = useState<ArchivedSessionView[]>([]);
   const refreshArchivedSessions = useCallback(async () => {
     if (!windowControllerService) return;
@@ -276,7 +276,7 @@ export function MonitorBall({
     [facts],
   );
 
-  // ── 小w 自己的模型（与普通会话同一套列表/过滤）────────────────
+  // ── moni 自己的模型（与普通会话同一套列表/过滤）────────────────
   const modelRead = useModelSelectionView(workspacePath, null, workspaceIdentity);
   // 和普通会话一样：按 WeCode 网关清单过滤模型，并在挂载/窗口聚焦时同步网关新增模型。
   const [gatewayTick, setGatewayTick] = useState(0);
@@ -491,7 +491,7 @@ export function MonitorBall({
   const orchestration = useOrchestration({
     workspacePath,
     ...(workspaceIdentity ? { workspaceIdentity } : {}),
-    xiaowWorkspacePath,
+    moniWorkspacePath,
     ...(selectedModelSelection ? { modelSelection: selectedModelSelection } : {}),
     zcodeTaskService,
     ...(windowControllerService ? { windowControllerService } : {}),
@@ -562,16 +562,16 @@ export function MonitorBall({
   const manualNudge = useCallback(
     (suggestion: MonitorSuggestion) => {
       void nudge(suggestion, true).then((ok) => {
-        if (ok) toast("小w：已提醒该会话继续");
+        if (ok) toast("moni：已提醒该会话继续");
       });
     },
     [nudge],
   );
 
-  // ── 小w 专属对话 ─────────────────────────────────────────────
+  // ── moni 专属对话 ─────────────────────────────────────────────
   // 第一次提问时建一个专属会话（标题来自首条问题），之后复用；每次把全部会话快照
   // 附在问题后面，让回答有全局上下文。会话是真普通会话，用户可在主窗口继续追问。
-  const askXiaow = useCallback(
+  const askMoni = useCallback(
     async (text: string) => {
       // 编排：/dispatch <需求> 或 “派发：<需求>” → 先拆解计划，等主人确认后再派发。
       const dispatchMatch = text.match(/^(?:\/dispatch|派发)[：:\s]*(.+)$/iu);
@@ -579,7 +579,7 @@ export function MonitorBall({
         void orchestration.requestPlan(dispatchMatch[1].trim());
         return;
       }
-      // 实权指令：直接说“打开/继续/恢复 <会话名>”，小w 自己去找并打开（含已归档）。
+      // 实权指令：直接说“打开/继续/恢复 <会话名>”，moni 自己去找并打开（含已归档）。
       const openCommand = text.match(/^(?:帮我)?(打开|继续|恢复|开启)(?:一下)?[：:\s]*(.+)$/u);
       if (openCommand) {
         const keyword = openCommand[2]?.trim() ?? "";
@@ -610,7 +610,7 @@ export function MonitorBall({
               else onOpenSession?.(match.sessionId);
               appendLog({
                 at: Date.now(),
-                text: `小w：已打开 ${match.title.slice(0, 30)}`,
+                text: `moni：已打开 ${match.title.slice(0, 30)}`,
                 tone: "auto",
               });
               return;
@@ -650,11 +650,11 @@ export function MonitorBall({
         text,
         "",
         "——",
-        "你是小w，第三级编排器，可以直接指挥普通会话来完成任务。",
+        "你是moni，第三级编排器，可以直接指挥普通会话来完成任务。",
         "当前会话快照（仅作参考；实时状态以工具结果为准）：",
         snapshot,
         "",
-        "可用工具：xiaow_session_list / xiaow_session_adopt / xiaow_session_ask / xiaow_session_send / xiaow_session_status / xiaow_session_reply / xiaow_session_nudge。",
+        "可用工具：moni_session_list / moni_session_adopt / moni_session_ask / moni_session_send / moni_session_status / moni_session_reply / moni_session_nudge。",
         "需要操作或与普通会话对话时，必须先调用工具，不要声称没有权限，也不要只凭快照回答。",
         "接管已有会话：先 session_list 找到它，再 session_adopt；发任务/追问用 session_ask；长任务用 session_send，之后用 session_status / session_reply 查看。",
         "不要修改文件；不要替主人批准权限；删除、改权限、跨项目改动、连续失败等重大决策先停下来问主人。",
@@ -670,17 +670,17 @@ export function MonitorBall({
           // 无界面建会话：空 session 在首条输入 admission 内再持久化，避免留下空任务。
           deferPersistenceUntilFirstPrompt: true,
         };
-        // 小w 的对话固定落到独立项目（本地工作区，不带别的工作区 identity）；
+        // moni 的对话固定落到独立项目（本地工作区，不带别的工作区 identity）；
         // 目录/工作区尚未就绪时回落到当前工作区。
-        let createdAt = xiaowWorkspacePath;
+        let createdAt = moniWorkspacePath;
         let created;
         try {
           created = await zcodeTaskService.createTask({
-            workspacePath: xiaowWorkspacePath,
+            workspacePath: moniWorkspacePath,
             ...payload,
           });
         } catch (error) {
-          if (xiaowWorkspacePath === workspacePath) throw error;
+          if (moniWorkspacePath === workspacePath) throw error;
           createdAt = workspacePath;
           created = await zcodeTaskService.createTask({
             workspacePath,
@@ -714,12 +714,23 @@ export function MonitorBall({
 
       try {
         let taskId = "";
-        let openedWorkspacePath = xiaowWorkspacePath;
+        let openedWorkspacePath = moniWorkspacePath;
         try {
           taskId = localStorage.getItem(TASK_KEY) ?? "";
-          openedWorkspacePath = localStorage.getItem(TASK_WORKSPACE_KEY) ?? xiaowWorkspacePath;
+          openedWorkspacePath = localStorage.getItem(TASK_WORKSPACE_KEY) ?? moniWorkspacePath;
         } catch {
           taskId = "";
+        }
+        // 重命名前的 xiaow 任务没有 moni 工具：清掉绑定，按 moni 工作区重建。
+        if (openedWorkspacePath.split("\\").join("/").toLowerCase().endsWith("/xiaow")) {
+          try {
+            localStorage.removeItem(TASK_KEY);
+            localStorage.removeItem(TASK_WORKSPACE_KEY);
+          } catch {
+            // ignore
+          }
+          taskId = "";
+          openedWorkspacePath = moniWorkspacePath;
         }
         let traceId: ReturnType<typeof generateTraceId> | undefined;
         if (taskId.length === 0) {
@@ -731,7 +742,7 @@ export function MonitorBall({
         try {
           await send(taskId, traceId ?? generateTraceId(taskId));
         } catch (error) {
-          // 旧会话可能已被回收（sessionNotFound）：重建一次再发，避免小w 永久卡死。
+          // 旧会话可能已被回收（sessionNotFound）：重建一次再发，避免moni 永久卡死。
           if (!/sessionNotFound/i.test(String(error))) throw error;
           try {
             localStorage.removeItem(TASK_KEY);
@@ -743,11 +754,11 @@ export function MonitorBall({
           openedWorkspacePath = created.workspacePath;
           await send(taskId, created.traceId);
         }
-        appendLog({ at: Date.now(), text: `小w 对话：${text.slice(0, 40)}`, tone: "auto" });
+        appendLog({ at: Date.now(), text: `moni 对话：${text.slice(0, 40)}`, tone: "auto" });
         onOpenSession?.(taskId, openedWorkspacePath);
       } catch (error) {
-        toast(`小w 暂时无法回答：${String(error).slice(0, 100)}`);
-        appendLog({ at: Date.now(), text: `小w 对话失败：${String(error).slice(0, 80)}`, tone: "error" });
+        toast(`moni 暂时无法回答：${String(error).slice(0, 100)}`);
+        appendLog({ at: Date.now(), text: `moni 对话失败：${String(error).slice(0, 80)}`, tone: "error" });
       }
     },
     [
@@ -761,7 +772,7 @@ export function MonitorBall({
       sessionViews,
       workspaceIdentity,
       workspacePath,
-      xiaowWorkspacePath,
+      moniWorkspacePath,
       zcodeTaskService,
     ],
   );
@@ -775,7 +786,7 @@ export function MonitorBall({
   }, [orchestration.tickNow]);
 
   // 桌面悬浮球（独立置顶窗口）：推送状态过去，并接收它转发回来的动作。
-  // 存在桌面窗口时，应用内的球不再显示（避免出现两个小w）。
+  // 存在桌面窗口时，应用内的球不再显示（避免出现两个moni）。
   const desktopBall = monitorBallBridge();
   useEffect(() => {
     desktopBall?.pushState({
@@ -830,12 +841,12 @@ export function MonitorBall({
           for (const suggestion of suggestions) {
             if (await nudge(suggestion, true)) ok += 1;
           }
-          if (ok > 0) toast(`小w：已提醒 ${ok} 个会话`);
+          if (ok > 0) toast(`moni：已提醒 ${ok} 个会话`);
         })();
         return;
       }
       if (action.type === "ask" && typeof action.text === "string" && action.text.trim().length > 0) {
-        void askXiaow(action.text.trim());
+        void askMoni(action.text.trim());
         return;
       }
       if (action.type === "open-session" && typeof action.sessionId === "string") {
@@ -868,7 +879,7 @@ export function MonitorBall({
       else if (action.type === "open") onOpenSession?.(target.sessionId);
     });
   }, [
-    askXiaow,
+    askMoni,
     chooseMonitorModel,
     desktopBall,
     dismiss,
@@ -925,7 +936,7 @@ export function MonitorBall({
         >
           <div className="flex items-center gap-2.5 border-b border-border/70 px-3.5 py-2.5">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-warning/15 text-ui-base font-semibold text-warning">
-              小w
+              moni
             </span>
             <div className="min-w-0">
               <p className="text-ui-base font-semibold leading-tight">全局监控</p>
@@ -947,7 +958,7 @@ export function MonitorBall({
           </div>
 
           <div className="flex items-center gap-2 border-b border-border px-3 py-1.5">
-            <span className="shrink-0 text-ui-caption text-foreground-subtle">小w 的模型</span>
+            <span className="shrink-0 text-ui-caption text-foreground-subtle">moni 的模型</span>
             <select
               className="min-w-0 flex-1 truncate rounded border border-border bg-background px-1.5 py-0.5 text-ui-caption"
               value={monitorModel}
@@ -966,7 +977,7 @@ export function MonitorBall({
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
             {count === 0 ? (
               <p className="py-6 text-center text-ui-caption text-foreground-subtle">
-                小w 正在看着全部会话。中断、出错且无人等待的会话会出现在这里。
+                moni 正在看着全部会话。中断、出错且无人等待的会话会出现在这里。
               </p>
             ) : (
               <ul className="space-y-2">
@@ -997,7 +1008,7 @@ export function MonitorBall({
 
             {log.length > 0 ? (
               <div className="mt-3 border-t border-border pt-2">
-                <p className="text-ui-caption font-medium text-foreground-subtle">小w 最近动作</p>
+                <p className="text-ui-caption font-medium text-foreground-subtle">moni 最近动作</p>
                 <ul className="mt-1 space-y-1">
                   {log.map((entry) => (
                     <li
@@ -1026,7 +1037,7 @@ export function MonitorBall({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        aria-label="小w（拖动可移动位置，点击打开监控）"
+        aria-label="moni（拖动可移动位置，点击打开监控）"
         data-testid="monitor-ball"
       >
         {count > 0 ? (
@@ -1034,7 +1045,7 @@ export function MonitorBall({
         ) : (
           <span className="flex flex-col items-center gap-0.5">
             <Radar className="size-4 text-foreground-subtle" />
-            <span className="text-[8px] font-semibold leading-none text-foreground-subtle">小w</span>
+            <span className="text-[8px] font-semibold leading-none text-foreground-subtle">moni</span>
           </span>
         )}
         <GripVertical className="absolute -bottom-0.5 right-0.5 size-2.5 text-foreground-subtle/40" aria-hidden />

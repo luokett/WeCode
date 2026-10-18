@@ -1,7 +1,7 @@
 /**
- * 小w 编排器 MCP server（host 内置，Streamable HTTP）。
+ * moni 编排器 MCP server（host 内置，Streamable HTTP）。
  *
- * 只挂到应用自有的 xiaow 工作区会话上；普通会话拿不到这组工具。
+ * 只挂到应用自有的 moni 工作区会话上；普通会话拿不到这组工具。
  * 工具只做“读状态 / 发消息 / 等回复 / 接管”，不提供删除、归档、改权限等破坏性操作。
  *
  * 通信：agent runtime 作为 MCP client 连到 127.0.0.1 的随机端口，使用一次性 token；
@@ -18,10 +18,10 @@ import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import type { WindowHostControllerTaskRow } from "@zcode/shared/zcode-protocol-v4";
 import type { ZCodeAgentMcpServer } from "@zcode/shared";
 import type { IWindowControllerService, IZCodeTaskService } from "@zcode/services";
-import { isXiaowWorkspacePath, setOrchestratorMcpServer } from "@zcode/services";
+import { isMoniWorkspacePath, setOrchestratorMcpServer } from "@zcode/services";
 import { z } from "zod";
 
-const TOOL_PREFIX = "xiaow";
+const TOOL_PREFIX = "moni";
 const DEFAULT_ASK_TIMEOUT_SECONDS = 180;
 const MAX_ASK_TIMEOUT_SECONDS = 600;
 const POLL_INTERVAL_MS = 2000;
@@ -130,12 +130,12 @@ function requireAdopted(
 ): { row: WindowHostControllerTaskRow; record: AdoptionRecord } | { error: string } {
   const row = findTaskRow(runtime, taskId);
   if (!row) return { error: `找不到会话 ${taskId}` };
-  if (isXiaowWorkspacePath(row.address.workspacePath)) {
-    return { error: "不能指挥小w 自己的会话" };
+  if (isMoniWorkspacePath(row.address.workspacePath)) {
+    return { error: "不能指挥moni 自己的会话" };
   }
   const record = adoptionFor(taskId);
   if (!record) {
-    return { error: "该会话尚未被小w 接管，请先调用 session_adopt" };
+    return { error: "该会话尚未被moni 接管，请先调用 session_adopt" };
   }
   return { row, record };
 }
@@ -196,10 +196,13 @@ async function sendMessage(
       ? { remoteSessionId: row.address.remoteSessionId }
       : {}),
   };
+  // 所有从 moni 发往普通会话的消息都带统一前缀，目标会话能一眼看出不是主人本人。
+  const trimmed = content.trimStart();
+  const labeled = /^moni[：:]/i.test(trimmed) ? content : `moni：${content}`;
   const send = () =>
     runtime.service.mutateTask({
       address,
-      mutation: { kind: "send-prompt", content, clientLabel: label },
+      mutation: { kind: "send-prompt", content: labeled, clientLabel: label },
     });
   try {
     await send();
@@ -248,8 +251,8 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
     server,
     `${TOOL_PREFIX}_session_list`,
     [
-      "列出当前应用里的普通会话（不含小w 自己的会话），用于寻找要指挥的对象。",
-      "返回 session_id、标题、状态、阶段、工作区、是否已被小w 接管。",
+      "列出当前应用里的普通会话（不含moni 自己的会话），用于寻找要指挥的对象。",
+      "返回 session_id、标题、状态、阶段、工作区、是否已被moni 接管。",
       "可以先不带参数列出全部；query 可按标题过滤。",
     ].join("\n"),
     {
@@ -262,7 +265,7 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
         .listProjectedTasks()
         .filter(
           (row) =>
-            !isXiaowWorkspacePath(row.address.workspacePath) &&
+            !isMoniWorkspacePath(row.address.workspacePath) &&
             !row.membership.archived &&
             (needle.length === 0 || row.meta.title.toLowerCase().includes(needle)),
         )
@@ -285,15 +288,15 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
     server,
     `${TOOL_PREFIX}_session_adopt`,
     [
-      "把小w 的管辖范围扩展到某个普通会话。接管后才能给它发消息、追问和督促。",
+      "把moni 的管辖范围扩展到某个普通会话。接管后才能给它发消息、追问和督促。",
       "普通会话仍是独立会话，不会被改成子智能体。",
     ].join("\n"),
     { session_id: z.string().describe("session_list 返回的 session_id") },
     async ({ session_id }) => {
       const row = findTaskRow(runtime, session_id);
       if (!row) return errorResult(`找不到会话 ${session_id}`);
-      if (isXiaowWorkspacePath(row.address.workspacePath)) {
-        return errorResult("不能接管小w 自己的会话");
+      if (isMoniWorkspacePath(row.address.workspacePath)) {
+        return errorResult("不能接管moni 自己的会话");
       }
       if (row.membership.archived) return errorResult("会话已归档，先取消归档再接管");
       const records = readAdoptions().filter((record) => record.taskId !== session_id);
@@ -314,13 +317,13 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
   registerTool(
     server,
     `${TOOL_PREFIX}_session_release`,
-    "把某个会话移出小w 的管辖范围。",
+    "把某个会话移出moni 的管辖范围。",
     { session_id: z.string() },
     async ({ session_id }) => {
       const records = readAdoptions();
       const next = records.filter((record) => record.taskId !== session_id);
       if (next.length === records.length) {
-        return textResult({ released: false, note: "该会话本来就不在小w 管辖中" });
+        return textResult({ released: false, note: "该会话本来就不在moni 管辖中" });
       }
       writeAdoptions(next);
       return textResult({ released: true, session_id });
@@ -354,8 +357,8 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
     server,
     `${TOOL_PREFIX}_session_send`,
     [
-      "给小w 已接管的普通会话发一条消息，不等待回复（适合长任务）。",
-      "消息会作为用户消息进入对方会话；请明确说明是“小w 编排器”的要求。",
+      "给moni 已接管的普通会话发一条消息，不等待回复（适合长任务）。",
+      "消息会作为用户消息进入对方会话；请明确说明是“moni 编排器”的要求。",
       "之后用 session_status / session_reply 查看进展。",
     ].join("\n"),
     {
@@ -366,7 +369,7 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
       const target = requireAdopted(runtime, session_id);
       if ("error" in target) return errorResult(target.error);
       try {
-        await sendMessage(runtime, target.row, message, "xiaow-orchestrator");
+        await sendMessage(runtime, target.row, message, "moni-orchestrator");
         return textResult({ accepted: true, session_id });
       } catch (error) {
         return errorResult(`发送失败：${String(error).slice(0, 200)}`);
@@ -378,7 +381,7 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
     server,
     `${TOOL_PREFIX}_session_ask`,
     [
-      "给小w 已接管的普通会话发消息，并等待它完成本轮，返回它的最后回复。",
+      "给moni 已接管的普通会话发消息，并等待它完成本轮，返回它的最后回复。",
       "这是与普通会话双向对话的主要工具：发任务、追问、要报告都用它。",
       "如果对方在等主人确认/选择，会立即返回 status=needs_user，不会代主人批准。",
       "长任务请改用 session_send，避免工具调用超时。",
@@ -400,7 +403,7 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
       const timeoutMs = (timeout_seconds ?? DEFAULT_ASK_TIMEOUT_SECONDS) * 1000;
       const sentAt = Date.now();
       try {
-        await sendMessage(runtime, target.row, message, "xiaow-orchestrator");
+        await sendMessage(runtime, target.row, message, "moni-orchestrator");
       } catch (error) {
         return errorResult(`发送失败：${String(error).slice(0, 200)}`);
       }
@@ -420,7 +423,7 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
           return textResult({
             status: "needs_user",
             session: taskSummary(row),
-            note: "该会话在等主人确认或选择，请打开会话处理；小w 不会代替主人批准。",
+            note: "该会话在等主人确认或选择，请打开会话处理；moni 不会代替主人批准。",
           });
         }
         lastReply = lastAssistantReply(snapshot, sentAt);
@@ -474,8 +477,8 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
     server,
     `${TOOL_PREFIX}_session_nudge`,
     [
-      "给小w 已接管的会话发一条“编排器提醒”，用于未达标或中断后的督促。",
-      "消息会明确标注来自小w 编排器，不是主人本人。",
+      "给moni 已接管的会话发一条“编排器提醒”，用于未达标或中断后的督促。",
+      "消息会明确标注来自moni 编排器，不是主人本人。",
     ].join("\n"),
     {
       session_id: z.string(),
@@ -485,13 +488,13 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
       const target = requireAdopted(runtime, session_id);
       if ("error" in target) return errorResult(target.error);
       const content = [
-        "[XIAOW ORCHESTRATOR] 这不是主人本人，而是小w 编排器。",
+        "[MONI ORCHESTRATOR] 这不是主人本人，而是moni 编排器。",
         message?.trim() ||
           "请检查当前进度：若已完成请给出结果与验证；若被阻塞请说明需要什么；若中断请从失败处继续。",
         "完成后请用一句话报告结果与仍然存在的风险。",
       ].join("\n");
       try {
-        await sendMessage(runtime, target.row, content, "xiaow-orchestrator");
+        await sendMessage(runtime, target.row, content, "moni-orchestrator");
         return textResult({ accepted: true, session_id });
       } catch (error) {
         return errorResult(`督促失败：${String(error).slice(0, 200)}`);
@@ -509,7 +512,7 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
-/** 编排器 token 持久化：跨 host 重启保持稳定，旧的小w 会话才能继续连上。 */
+/** 编排器 token 持久化：跨 host 重启保持稳定，旧的moni 会话才能继续连上。 */
 function readOrCreateToken(): string {
   const tokenFile = join(registryDir, "token");
   try {
@@ -563,7 +566,7 @@ async function serveNodeRequest(
 
 /**
  * 启动编排器 MCP HTTP server。返回 dispose 用于 host 退出时清理。
- * 启动成功后会把配置写入 services 的单例，xiaow 工作区的 createTask 自动挂载。
+ * 启动成功后会把配置写入 services 的单例，moni 工作区的 createTask 自动挂载。
  */
 export async function startOrchestratorMcpServer(
   runtime: OrchestratorMcpRuntime,
@@ -571,7 +574,7 @@ export async function startOrchestratorMcpServer(
 ): Promise<{ dispose(): void }> {
   // v2 handler：每次请求创建独立 McpServer，自带 modern/legacy 路由，和 agent 侧 2.0 客户端同版本。
   const handler = createMcpHandler(() => {
-    const server = new McpServer({ name: "xiaow-orchestrator", version: "1.0.0" });
+    const server = new McpServer({ name: "moni-orchestrator", version: "1.0.0" });
     registerTools(server, runtime);
     return server;
   });
@@ -628,7 +631,7 @@ export async function startOrchestratorMcpServer(
   const port = (httpServer.address() as AddressInfo).port;
   const url = `http://127.0.0.1:${port}/mcp`;
   const config: ZCodeAgentMcpServer = {
-    name: "xiaow-orchestrator",
+    name: "moni-orchestrator",
     type: "http",
     url,
     headers: [{ name: "Authorization", value: `Bearer ${token}` }],

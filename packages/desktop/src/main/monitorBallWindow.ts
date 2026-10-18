@@ -1,5 +1,5 @@
 /**
- * 小w 桌面胶囊窗口：透明、无边框、始终置顶、不进任务栏。
+ * moni 桌面胶囊窗口：透明、无边框、始终置顶、不进任务栏。
  *
  * 形态与 app 会话里的任务列表胶囊一致：收起是**与面板同宽的一条胶囊**，
  * 点开后**只向下长高**（宽度不变），所以没有横向重排、没有胶囊位移。
@@ -13,10 +13,10 @@ import type { BrowserWindow, Rectangle } from "electron";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** 小w 的会话专用工作区（侧栏里是独立项目），提前建好目录避免首次提问失败。 */
-function ensureXiaowWorkspace(): void {
+/** moni 的会话专用工作区（侧栏里是独立项目），提前建好目录避免首次提问失败。 */
+function ensureMoniWorkspace(): void {
   try {
-    mkdirSync(join(app.getPath("home"), ".wecode", "workspace", "xiaow"), { recursive: true });
+    mkdirSync(join(app.getPath("home"), ".wecode", "workspace", "moni"), { recursive: true });
   } catch {
     // 建不出来时渲染层会回落到当前工作区。
   }
@@ -133,7 +133,7 @@ export interface CreateMonitorBallWindowDeps {
 export function createMonitorBallWindow(
   deps: CreateMonitorBallWindowDeps,
 ): MonitorBallWindowHandle {
-  ensureXiaowWorkspace();
+  ensureMoniWorkspace();
   const stored = readStoredPosition();
   const contentWidth = Math.min(
     Math.max(MIN_CONTENT_WIDTH, stored?.width ?? DEFAULT_CONTENT_WIDTH),

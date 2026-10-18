@@ -1,5 +1,5 @@
 /**
- * 小w 的桌面悬浮球（独立置顶窗口）。
+ * moni 的桌面悬浮球（独立置顶窗口）。
  *
  * 这个页面跑在**独立 BrowserWindow** 里：透明、无边框、始终置顶、不进任务栏。
  * 它没有应用服务访问权——状态由主窗口渲染层经主进程转发，动作也转发回主窗口执行
@@ -131,19 +131,19 @@ root.innerHTML = `
         <div class="list" id="archivedList" style="display: none"></div>
         <div class="empty" id="empty">
           <p class="empty-title">还没有会话</p>
-          <p class="empty-sub">开一个任务后，小w 会在这里统揽进度。<br />中断、出错且无人等待的会话会主动提醒。</p>
+          <p class="empty-sub">开一个任务后，moni 会在这里统揽进度。<br />中断、出错且无人等待的会话会主动提醒。</p>
         </div>
         <div class="log" id="log"></div>
       </div>
       <div class="askbar">
-        <input id="askInput" type="text" maxlength="4000" placeholder="问小w… 或 /dispatch 派发任务" aria-label="问小w" />
+        <input id="askInput" type="text" maxlength="4000" placeholder="问moni… 或 /dispatch 派发任务" aria-label="问moni" />
         <button id="askSend" class="send" type="button" aria-label="发送" disabled>↑</button>
       </div>
       <div class="foot">拖动胶囊可移位 · 回车发送</div>
     </div>
-    <div class="ball" id="ball" role="button" tabindex="0" aria-label="小w 全局监控">
+    <div class="ball" id="ball" role="button" tabindex="0" aria-label="moni 全局监控">
       <span class="dot" id="dot"></span>
-      <span class="label">小w</span>
+      <span class="label">moni</span>
       <span class="cap-status" id="capStatus"></span>
       <span class="cap-mark" aria-hidden="true">
         <svg viewBox="0 0 250 54" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -227,7 +227,7 @@ function renderDispatch(): void {
     dispatchEl.style.display = "block";
     dispatchEl.innerHTML = `
       <div class="dispatch-card">
-        <div class="dispatch-head"><span class="dispatch-title">拆解中</span><span class="dispatch-sub">小w 正在分析任务</span></div>
+        <div class="dispatch-head"><span class="dispatch-title">拆解中</span><span class="dispatch-sub">moni 正在分析任务</span></div>
         <div class="dispatch-goal">完成拆解后会先给你确认，不会直接派发。</div>
       </div>`;
     return;

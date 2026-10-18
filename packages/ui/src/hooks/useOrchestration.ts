@@ -1,5 +1,5 @@
 /**
- * 小w 的编排器（P1）：需求 → 结构化计划 → 主人确认 → 同工作区并行派发 → 巡检/督促/升级。
+ * moni 的编排器（P1）：需求 → 结构化计划 → 主人确认 → 同工作区并行派发 → 巡检/督促/升级。
  *
  * 设计边界（与主人确认过）：
  * - 模块跑在同一个工作区，靠“文件不重叠”约束并行；计划卡片会提示重叠。
@@ -76,7 +76,7 @@ export interface OrchestrationController {
 export function useOrchestration(params: {
   workspacePath: string;
   workspaceIdentity?: string;
-  xiaowWorkspacePath: string;
+  moniWorkspacePath: string;
   modelSelection?: ModelSelection;
   zcodeTaskService: IZCodeTaskService;
   windowControllerService?: IWindowControllerService;
@@ -85,7 +85,7 @@ export function useOrchestration(params: {
   const {
     workspacePath,
     workspaceIdentity,
-    xiaowWorkspacePath,
+    moniWorkspacePath,
     modelSelection,
     zcodeTaskService,
     windowControllerService,
@@ -111,33 +111,36 @@ export function useOrchestration(params: {
     }
   }, []);
 
-  const createXiaowTask = useCallback(async (): Promise<{ taskId: string; workspacePath: string }> => {
+  const createMoniTask = useCallback(async (): Promise<{ taskId: string; workspacePath: string }> => {
     const created = await zcodeTaskService.createTask({
-      workspacePath: xiaowWorkspacePath,
+      workspacePath: moniWorkspacePath,
       ...(modelSelection ? { modelSelection } : {}),
       deferPersistenceUntilFirstPrompt: true,
     });
     try {
       localStorage.setItem("wecode.monitor.taskId", created.taskId);
-      localStorage.setItem("wecode.monitor.taskWorkspace", xiaowWorkspacePath);
+      localStorage.setItem("wecode.monitor.taskWorkspace", moniWorkspacePath);
     } catch {
       // ignore
     }
-    return { taskId: created.taskId, workspacePath: xiaowWorkspacePath };
-  }, [modelSelection, xiaowWorkspacePath, zcodeTaskService]);
+    return { taskId: created.taskId, workspacePath: moniWorkspacePath };
+  }, [modelSelection, moniWorkspacePath, zcodeTaskService]);
 
-  const ensureXiaowTask = useCallback(async (): Promise<{ taskId: string; workspacePath: string }> => {
+  const ensureMoniTask = useCallback(async (): Promise<{ taskId: string; workspacePath: string }> => {
     try {
       const taskId = localStorage.getItem("wecode.monitor.taskId") ?? "";
       const savedPath = localStorage.getItem("wecode.monitor.taskWorkspace") ?? "";
-      if (taskId.length > 0) {
-        return { taskId, workspacePath: savedPath || xiaowWorkspacePath };
+      if (savedPath.split("\\").join("/").toLowerCase().endsWith("/xiaow")) {
+        localStorage.removeItem("wecode.monitor.taskId");
+        localStorage.removeItem("wecode.monitor.taskWorkspace");
+      } else if (taskId.length > 0) {
+        return { taskId, workspacePath: savedPath || moniWorkspacePath };
       }
     } catch {
       // fall through to create
     }
-    return createXiaowTask();
-  }, [createXiaowTask, xiaowWorkspacePath]);
+    return createMoniTask();
+  }, [createMoniTask, moniWorkspacePath]);
 
   const requestPlan = useCallback(
     async (requirement: string) => {
@@ -147,7 +150,7 @@ export function useOrchestration(params: {
       setPlan(null);
       setWarnings([]);
       try {
-        let task = await ensureXiaowTask();
+        let task = await ensureMoniTask();
         let sentAt = Date.now();
         const sendPlan = (targetTaskId: string) =>
           zcodeTaskService.sendPrompt({
@@ -160,7 +163,7 @@ export function useOrchestration(params: {
         try {
           await sendPlan(task.taskId);
         } catch (error) {
-          // 小w 的旧会话可能已被回收：重建一次再发。
+          // moni 的旧会话可能已被回收：重建一次再发。
           if (!/sessionNotFound/i.test(String(error))) throw error;
           try {
             localStorage.removeItem("wecode.monitor.taskId");
@@ -168,7 +171,7 @@ export function useOrchestration(params: {
           } catch {
             // ignore
           }
-          task = await createXiaowTask();
+          task = await createMoniTask();
           sentAt = Date.now();
           await sendPlan(task.taskId);
         }
@@ -187,7 +190,7 @@ export function useOrchestration(params: {
         setPlanning(false);
       }
     },
-    [createXiaowTask, ensureXiaowTask, onLog, planning, zcodeTaskService],
+    [createMoniTask, ensureMoniTask, onLog, planning, zcodeTaskService],
   );
 
   const startQueued = useCallback(
@@ -507,7 +510,7 @@ export function useOrchestration(params: {
 
 function buildPlanRequest(requirement: string): string {
   return [
-    "你是编排者小w。请把下面的需求拆成可以在同一个工作区并行执行的模块。",
+    "你是编排者moni。请把下面的需求拆成可以在同一个工作区并行执行的模块。",
     "只输出一个 JSON 对象，不要解释，不要 Markdown 代码块。格式：",
     '{"goal":"总目标","concurrency":4,"modules":[{"id":"m1","title":"模块名","goal":"模块目标","scope":"范围说明","files":["相对路径"],"acceptance":["可验证的验收标准"],"dependsOn":[]}]}',
     "规则：",
@@ -548,7 +551,7 @@ async function waitForPlan(params: {
       throw new Error("计划格式无法解析，请重试");
     }
   }
-  throw new Error("等待小w 拆解超时");
+  throw new Error("等待moni 拆解超时");
 }
 
 function parsePlan(content: string): DispatchPlan | null {
@@ -638,7 +641,7 @@ function findOverlaps(modules: readonly DispatchModuleSpec[]): string[] {
 
 function buildModulePrompt(state: OrchestrationState, module: DispatchModuleSpec): string {
   return [
-    `你是编排器小w 派发的模块负责人：${module.title}。`,
+    `moni：你是 moni 派发的模块负责人：${module.title}。`,
     `总目标：${state.goal}`,
     `模块目标：${module.goal}`,
     module.scope ? `范围：${module.scope}` : "",
@@ -661,7 +664,7 @@ function buildModulePrompt(state: OrchestrationState, module: DispatchModuleSpec
 
 function buildOrchestratorNudge(module: OrchestrationModuleState, reason: string): string {
   return [
-    "[ORCHESTRATOR] 这不是主人本人，而是小w 的编排器。",
+    "[ORCHESTRATOR] 这不是主人本人，而是moni 的编排器。",
     `模块「${module.title}」尚未达到验收标准：${reason}`,
     "请继续完成；结束时按约定最后一行输出 [[MODULE_DONE]] 摘要，或 [[MODULE_BLOCKED]] 阻塞原因。",
   ].join("\n");
