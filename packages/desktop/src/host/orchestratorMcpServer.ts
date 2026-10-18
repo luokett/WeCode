@@ -533,6 +533,8 @@ export async function startOrchestratorMcpServer(
     url,
     headers: [{ name: "Authorization", value: `Bearer ${token}` }],
     isolation: "workspace",
+    // host 内置的是 SDK 1.29 的 server；agent 侧客户端是 2.0，显式走 legacy 协议。
+    protocolVersion: "legacy",
     timeoutMs: (MAX_ASK_TIMEOUT_SECONDS + 60) * 1000,
   };
   setOrchestratorMcpServer(config);
