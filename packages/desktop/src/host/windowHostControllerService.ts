@@ -8,16 +8,25 @@ import type {
   WindowHostTaskAddress,
 } from "@zcode/shared/zcode-protocol-v4";
 import { matchesTaskListMembershipKind } from "@zcode/shared/zcode-protocol-v4";
-import type {
-  IWindowControllerService,
-  IZCodeAgentService,
-  IZCodeTaskService,
-  WindowHostControllerFrame,
-  WindowHostControllerTaskListItem,
-  WindowHostControllerTaskListResult,
-  ZCodeTaskListQuery,
-  ZCodeTaskListWorkspaceScope,
+import {
+  isMoniWorkspacePath,
+  type IWindowControllerService,
+  type IZCodeAgentService,
+  type IZCodeTaskService,
+  type MoniOverview,
+  type MoniOverviewSession,
+  type WindowHostControllerFrame,
+  type WindowHostControllerTaskListItem,
+  type WindowHostControllerTaskListResult,
+  type ZCodeTaskListQuery,
+  type ZCodeTaskListWorkspaceScope,
 } from "@zcode/services";
+import {
+  MAX_ADOPTED_SESSIONS,
+  readMoniActivity,
+  readMoniAdoptions,
+  readMoniAskStatus,
+} from "./moniOrchestratorStore.js";
 import {
   createWindowHostControllerProjection,
   type WindowHostControllerMutation,
@@ -587,10 +596,133 @@ export function createWindowHostControllerRuntime(options: {
     return { items: visible, total, hasMore: total > visible.length };
   }
 
+  /** 面板用的最后一条助手输出：压成一行、限制长度，避免把整段代码塞进胶囊。 */
+  function lastAssistantText(
+    snapshot: Awaited<ReturnType<IZCodeTaskService["getTaskSnapshot"]>>,
+  ): string {
+    const message = snapshot?.messages
+      .slice()
+      .reverse()
+      .find(
+        (item) =>
+          item.role === "assistant" &&
+          item.content.trim().length > 0 &&
+          item.checkpointState === undefined,
+      );
+    return message?.content.replace(/\s+/g, " ").trim().slice(0, 400) ?? "";
+  }
+
+  let moniOverviewCache: { at: number; value: MoniOverview } | null = null;
+  let moniOverviewInFlight: Promise<MoniOverview> | null = null;
+  /** 最后输出比状态贵得多（每次要读会话快照），单独缓存更久，避免 5s 轮询拖慢 host。 */
+  const moniOutputCache = new Map<string, { at: number; text: string }>();
+  const MONI_OUTPUT_TTL_MS = 12_000;
+
+  async function readMoniOutput(
+    record: ReturnType<typeof readMoniAdoptions>[number],
+    workspacePath: string,
+    workspaceIdentity: string | undefined,
+  ): Promise<string> {
+    const cached = moniOutputCache.get(record.taskId);
+    if (cached && Date.now() - cached.at < MONI_OUTPUT_TTL_MS) return cached.text;
+    const resolved = options.resolveSource({
+      workspacePath,
+      ...(workspaceIdentity ? { workspaceIdentity } : {}),
+    });
+    let text = cached?.text ?? "";
+    if (resolved?.taskService) {
+      try {
+        const snapshot = await resolved.taskService.getTaskSnapshot({
+          taskId: record.taskId,
+          workspacePath,
+          ...(workspaceIdentity ? { workspaceIdentity } : {}),
+          messageLimit: 6,
+          byteBudget: 48_000,
+        });
+        text = lastAssistantText(snapshot);
+      } catch {
+        // 会话未加载或离线时沿用上次输出，面板仍显示标题和状态。
+      }
+    }
+    moniOutputCache.set(record.taskId, { at: Date.now(), text });
+    return text;
+  }
+
+  async function computeMoniOverview(): Promise<MoniOverview> {
+    const rows = projection.getTasks();
+    const sessions = await Promise.all(
+      readMoniAdoptions()
+        .slice(0, MAX_ADOPTED_SESSIONS)
+        .map(async (record): Promise<MoniOverviewSession> => {
+          const row = rows.find((item) => item.address.taskId === record.taskId);
+          const workspacePath = row?.address.workspacePath ?? record.workspacePath;
+          const workspaceIdentity = row?.address.workspaceIdentity ?? record.workspaceIdentity;
+          const lastOutput = await readMoniOutput(record, workspacePath, workspaceIdentity);
+          if (!row) {
+            return {
+              sessionId: record.taskId,
+              title: record.title,
+              workspacePath,
+              ...(workspaceIdentity ? { workspaceIdentity } : {}),
+              phase: "offline",
+              pendingUser: false,
+              lastOutput,
+              updatedAt: record.adoptedAt,
+            };
+          }
+          return {
+            sessionId: row.address.taskId,
+            title: row.meta.title,
+            workspacePath: row.address.workspacePath,
+            ...(row.address.workspaceIdentity
+              ? { workspaceIdentity: row.address.workspaceIdentity }
+              : {}),
+            phase: row.activity?.phase ?? row.meta.status ?? "",
+            pendingUser: row.activity?.pendingInteractions != null,
+            lastOutput,
+            updatedAt: row.activity?.lastActivityAt ?? row.meta.updatedAt,
+          };
+        }),
+    );
+    const activity = readMoniActivity()
+      .slice(0, 6)
+      .map(({ at, kind, text }) => ({ at, kind, text }));
+    const ask = readMoniAskStatus();
+    const moniRow = rows
+      .filter((row) => isMoniWorkspacePath(row.address.workspacePath))
+      .sort((left, right) => right.meta.updatedAt - left.meta.updatedAt)[0];
+    const moniPhase = moniRow?.activity?.phase ?? "";
+    const value: MoniOverview = {
+      sessions,
+      activity,
+      status: ask
+        ? "talking"
+        : moniPhase === "running" || moniPhase === "prewarming"
+          ? "thinking"
+          : "waiting",
+      ...(ask ? { talkingTo: { sessionId: ask.sessionId, title: ask.title } } : {}),
+      limit: MAX_ADOPTED_SESSIONS,
+    };
+    moniOverviewCache = { at: Date.now(), value };
+    return value;
+  }
+
+  async function getMoniOverview(): Promise<MoniOverview> {
+    if (moniOverviewCache && Date.now() - moniOverviewCache.at < 2500) {
+      return moniOverviewCache.value;
+    }
+    if (moniOverviewInFlight) return moniOverviewInFlight;
+    moniOverviewInFlight = computeMoniOverview().finally(() => {
+      moniOverviewInFlight = null;
+    });
+    return moniOverviewInFlight;
+  }
+
   function createAttachmentService(): IWindowControllerService & { dispose(): void } {
     const frameEmitter = new Emitter<WindowHostControllerFrame>();
     const subscriptions = new Map<string, { dispose(): void }>();
     return {
+      getMoniOverview,
       listTaskList,
       async deleteArchivedTasks({ address, taskIds }) {
         if (taskIds.length === 0) {

@@ -633,93 +633,144 @@
         letter-spacing: 0.04em;
         color: var(--faint);
       }
-      .archived-toggle {
-        width: 100%;
-        margin-top: 6px;
-        padding: 8px 0 4px;
-        border: 0;
-        border-top: 1px solid var(--line-soft);
-        background: transparent;
-        cursor: default;
-        text-align: left;
-      }
-      .archived-toggle:hover {
+      .moni-status {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 9px 0 3px;
+        font-size: 12px;
         color: var(--muted);
       }
-      .archived-toggle .arch-state {
-        margin-left: 6px;
-        color: var(--faint);
+      .ms-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        background: rgba(150, 150, 150, 0.45);
       }
-      .row-session.archived .row-title {
-        color: var(--muted);
+      .ms-dot.thinking {
+        background: var(--accent);
       }
-      .row-session.archived .row-meta {
-        color: var(--faint);
+      .ms-dot.talking {
+        background: var(--info);
       }
-      .list {
+      .ms-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .moni-cards {
         display: flex;
         flex-direction: column;
+        gap: 7px;
       }
-      .row-session {
+      .moni-card {
+        padding: 8px 10px 9px;
+        border: 1px solid var(--line-soft);
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.025);
+        cursor: default;
+      }
+      body.light .moni-card {
+        background: rgba(0, 0, 0, 0.02);
+      }
+      .moni-card:hover {
+        border-color: var(--line);
+        background: rgba(255, 255, 255, 0.045);
+      }
+      body.light .moni-card:hover {
+        background: rgba(0, 0, 0, 0.035);
+      }
+      .mc-head {
         display: flex;
         align-items: center;
         gap: 8px;
-        min-height: 34px;
-        padding: 7px 0;
-        border-bottom: 1px solid var(--line-soft);
-        cursor: pointer;
       }
-      .row-session:last-child {
-        border-bottom: 0;
-      }
-      .row-session:hover .row-title {
-        color: var(--strong);
-      }
-      .row-dot {
-        width: 5px;
-        height: 5px;
-        border-radius: 50%;
-        flex-shrink: 0;
-        background: rgba(150, 150, 150, 0.4);
-      }
-      .row-dot.run {
-        background: var(--ok);
-      }
-      .row-dot.wait {
-        background: var(--info);
-      }
-      .row-dot.warn {
-        background: var(--accent);
-      }
-      .row-dot.bad {
-        background: var(--bad);
-      }
-      .row-title {
+      .mc-title {
         flex: 1;
         min-width: 0;
-        font-size: 13px;
-        color: var(--text);
+        font-size: 11px;
+        letter-spacing: 0.02em;
+        color: var(--muted);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
-      .row-meta {
+      .mc-phase {
         flex-shrink: 0;
-        font-size: 11px;
+        font-size: 10.5px;
         color: var(--faint);
         font-variant-numeric: tabular-nums;
       }
-      .row-meta.run {
+      .mc-phase.run {
         color: var(--ok);
       }
-      .row-meta.wait {
+      .mc-phase.wait {
         color: var(--info);
       }
-      .row-meta.warn {
+      .mc-phase.warn {
         color: var(--accent);
       }
-      .row-meta.bad {
+      .mc-phase.bad {
         color: var(--bad);
+      }
+      .mc-output {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+        margin-top: 4px;
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--text);
+        word-break: break-word;
+      }
+      .mc-meta {
+        margin-top: 5px;
+        font-size: 10.5px;
+        color: var(--faint);
+        font-variant-numeric: tabular-nums;
+      }
+      .moni-empty {
+        display: none;
+        padding: 26px 14px 18px;
+        text-align: center;
+      }
+      .moni-log-head {
+        display: none;
+        margin-top: 12px;
+        padding-top: 9px;
+        border-top: 1px solid var(--line-soft);
+        font-size: 11px;
+        letter-spacing: 0.04em;
+        color: var(--faint);
+      }
+      .moni-activity {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        padding-top: 5px;
+      }
+      .ma-entry {
+        display: flex;
+        align-items: baseline;
+        gap: 7px;
+        font-size: 11px;
+        line-height: 1.55;
+        color: var(--faint);
+      }
+      .ma-entry time {
+        flex-shrink: 0;
+        font-variant-numeric: tabular-nums;
+        opacity: 0.8;
+      }
+      .ma-entry span {
+        min-width: 0;
+        color: var(--muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }
 
       .empty {

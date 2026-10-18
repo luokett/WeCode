@@ -20,6 +20,15 @@ import type { ZCodeAgentMcpServer } from "@zcode/shared";
 import type { IWindowControllerService, IZCodeTaskService } from "@zcode/services";
 import { isMoniWorkspacePath, setOrchestratorMcpServer } from "@zcode/services";
 import { z } from "zod";
+import {
+  appendMoniActivity,
+  findMoniAdoption,
+  MAX_ADOPTED_SESSIONS,
+  readMoniAdoptions,
+  writeMoniAdoptions,
+  writeMoniAskStatus,
+  type MoniAdoptionRecord,
+} from "./moniOrchestratorStore.js";
 
 const TOOL_PREFIX = "moni";
 const DEFAULT_ASK_TIMEOUT_SECONDS = 180;
@@ -35,41 +44,7 @@ export interface OrchestratorMcpRuntime {
   service: IWindowControllerService;
 }
 
-interface AdoptionRecord {
-  taskId: string;
-  workspacePath: string;
-  workspaceIdentity?: string;
-  title: string;
-  adoptedAt: number;
-}
-
 const registryDir = join(homedir(), ".wecode", "orchestrator");
-const registryFile = join(registryDir, "adopted.json");
-
-function readAdoptions(): AdoptionRecord[] {
-  try {
-    const raw = JSON.parse(readFileSync(registryFile, "utf8")) as unknown;
-    if (!Array.isArray(raw)) return [];
-    return raw.filter(
-      (entry): entry is AdoptionRecord =>
-        Boolean(entry) &&
-        typeof entry === "object" &&
-        typeof (entry as AdoptionRecord).taskId === "string" &&
-        typeof (entry as AdoptionRecord).workspacePath === "string",
-    );
-  } catch {
-    return [];
-  }
-}
-
-function writeAdoptions(records: AdoptionRecord[]): void {
-  mkdirSync(registryDir, { recursive: true });
-  writeFileSync(registryFile, JSON.stringify(records, null, 2));
-}
-
-function adoptionFor(taskId: string): AdoptionRecord | undefined {
-  return readAdoptions().find((record) => record.taskId === taskId);
-}
 
 function findTaskRow(
   runtime: OrchestratorMcpRuntime,
@@ -79,7 +54,7 @@ function findTaskRow(
 }
 
 function taskSummary(row: WindowHostControllerTaskRow): Record<string, unknown> {
-  const adopted = adoptionFor(row.address.taskId) !== undefined;
+  const adopted = findMoniAdoption(row.address.taskId) !== undefined;
   return {
     session_id: row.address.taskId,
     title: row.meta.title,
@@ -127,13 +102,13 @@ function sleep(ms: number): Promise<void> {
 function requireAdopted(
   runtime: OrchestratorMcpRuntime,
   taskId: string,
-): { row: WindowHostControllerTaskRow; record: AdoptionRecord } | { error: string } {
+): { row: WindowHostControllerTaskRow; record: MoniAdoptionRecord } | { error: string } {
   const row = findTaskRow(runtime, taskId);
   if (!row) return { error: `找不到会话 ${taskId}` };
   if (isMoniWorkspacePath(row.address.workspacePath)) {
     return { error: "不能指挥moni 自己的会话" };
   }
-  const record = adoptionFor(taskId);
+  const record = findMoniAdoption(taskId);
   if (!record) {
     return { error: "该会话尚未被moni 接管，请先调用 session_adopt" };
   }
@@ -259,7 +234,7 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
       query: z.string().optional().describe("按标题包含的关键词过滤"),
     },
     async ({ query }) => {
-      const adopted = new Set(readAdoptions().map((record) => record.taskId));
+      const adopted = new Set(readMoniAdoptions().map((record) => record.taskId));
       const needle = query?.trim().toLowerCase() ?? "";
       const rows = runtime
         .listProjectedTasks()
@@ -299,7 +274,14 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
         return errorResult("不能接管moni 自己的会话");
       }
       if (row.membership.archived) return errorResult("会话已归档，先取消归档再接管");
-      const records = readAdoptions().filter((record) => record.taskId !== session_id);
+      const existing = readMoniAdoptions();
+      if (
+        !existing.some((record) => record.taskId === session_id) &&
+        existing.length >= MAX_ADOPTED_SESSIONS
+      ) {
+        return errorResult(`最多同时接管 ${MAX_ADOPTED_SESSIONS} 个会话，请先用 session_release 释放一个`);
+      }
+      const records = existing.filter((record) => record.taskId !== session_id);
       records.push({
         taskId: session_id,
         workspacePath: row.address.workspacePath,
@@ -309,7 +291,14 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
         title: row.meta.title,
         adoptedAt: Date.now(),
       });
-      writeAdoptions(records);
+      writeMoniAdoptions(records);
+      appendMoniActivity({
+        at: Date.now(),
+        kind: "adopt",
+        sessionId: session_id,
+        title: row.meta.title,
+        text: `接管「${row.meta.title}」`,
+      });
       return textResult({ adopted: true, session: taskSummary(row) });
     },
   );
@@ -320,12 +309,20 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
     "把某个会话移出moni 的管辖范围。",
     { session_id: z.string() },
     async ({ session_id }) => {
-      const records = readAdoptions();
+      const records = readMoniAdoptions();
       const next = records.filter((record) => record.taskId !== session_id);
       if (next.length === records.length) {
         return textResult({ released: false, note: "该会话本来就不在moni 管辖中" });
       }
-      writeAdoptions(next);
+      writeMoniAdoptions(next);
+      const released = records.find((record) => record.taskId === session_id);
+      appendMoniActivity({
+        at: Date.now(),
+        kind: "release",
+        sessionId: session_id,
+        ...(released ? { title: released.title } : {}),
+        text: `释放「${released?.title ?? session_id}」`,
+      });
       return textResult({ released: true, session_id });
     },
   );
@@ -370,6 +367,13 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
       if ("error" in target) return errorResult(target.error);
       try {
         await sendMessage(runtime, target.row, message, "moni-orchestrator");
+        appendMoniActivity({
+          at: Date.now(),
+          kind: "send",
+          sessionId: session_id,
+          title: target.row.meta.title,
+          text: `给「${target.row.meta.title}」发了消息`,
+        });
         return textResult({ accepted: true, session_id });
       } catch (error) {
         return errorResult(`发送失败：${String(error).slice(0, 200)}`);
@@ -407,48 +411,72 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
       } catch (error) {
         return errorResult(`发送失败：${String(error).slice(0, 200)}`);
       }
-      const deadline = sentAt + timeoutMs;
-      let lastReply: string | null = null;
-      while (Date.now() < deadline) {
-        await sleep(POLL_INTERVAL_MS);
-        const row = findTaskRow(runtime, session_id);
-        if (!row) continue;
-        const snapshot = await readSnapshot(runtime, row);
-        if (!snapshot) continue;
-        const pending =
-          (snapshot.runtime?.pendingPermissions?.length ?? 0) > 0 ||
-          (snapshot.runtime?.pendingElicitations?.length ?? 0) > 0 ||
-          row.activity?.pendingInteractions != null;
-        if (pending) {
-          return textResult({
-            status: "needs_user",
-            session: taskSummary(row),
-            note: "该会话在等主人确认或选择，请打开会话处理；moni 不会代替主人批准。",
-          });
-        }
-        lastReply = lastAssistantReply(snapshot, sentAt);
-        if (snapshot.meta.status === "error") {
-          return textResult({
-            status: "error",
-            session: taskSummary(row),
-            reply: lastReply,
-            error: snapshot.meta.lastError?.message ?? null,
-          });
-        }
-        if (snapshot.meta.status === "completed" && lastReply !== null) {
-          return textResult({
-            status: "completed",
-            session: taskSummary(row),
-            reply: lastReply.slice(0, 6000),
-          });
-        }
-      }
-      return textResult({
-        status: "timeout",
-        session: taskSummary(target.row),
-        note: "本轮超过等待时间，仍在运行；可稍后用 session_reply 读取最后回复。",
-        reply: lastReply,
+      const title = target.row.meta.title;
+      writeMoniAskStatus({ status: "talking", sessionId: session_id, title, at: Date.now() });
+      appendMoniActivity({
+        at: Date.now(),
+        kind: "ask",
+        sessionId: session_id,
+        title,
+        text: `正在和「${title}」对话`,
       });
+      let outcome = "超时，仍在运行";
+      try {
+        const deadline = sentAt + timeoutMs;
+        let lastReply: string | null = null;
+        while (Date.now() < deadline) {
+          await sleep(POLL_INTERVAL_MS);
+          const row = findTaskRow(runtime, session_id);
+          if (!row) continue;
+          const snapshot = await readSnapshot(runtime, row);
+          if (!snapshot) continue;
+          const pending =
+            (snapshot.runtime?.pendingPermissions?.length ?? 0) > 0 ||
+            (snapshot.runtime?.pendingElicitations?.length ?? 0) > 0 ||
+            row.activity?.pendingInteractions != null;
+          if (pending) {
+            outcome = "在等主人确认";
+            return textResult({
+              status: "needs_user",
+              session: taskSummary(row),
+              note: "该会话在等主人确认或选择，请打开会话处理；moni 不会代替主人批准。",
+            });
+          }
+          lastReply = lastAssistantReply(snapshot, sentAt);
+          if (snapshot.meta.status === "error") {
+            outcome = "报告了错误";
+            return textResult({
+              status: "error",
+              session: taskSummary(row),
+              reply: lastReply,
+              error: snapshot.meta.lastError?.message ?? null,
+            });
+          }
+          if (snapshot.meta.status === "completed" && lastReply !== null) {
+            outcome = "已回复";
+            return textResult({
+              status: "completed",
+              session: taskSummary(row),
+              reply: lastReply.slice(0, 6000),
+            });
+          }
+        }
+        return textResult({
+          status: "timeout",
+          session: taskSummary(target.row),
+          note: "本轮超过等待时间，仍在运行；可稍后用 session_reply 读取最后回复。",
+          reply: lastReply,
+        });
+      } finally {
+        writeMoniAskStatus(null);
+        appendMoniActivity({
+          at: Date.now(),
+          kind: "reply",
+          sessionId: session_id,
+          title,
+          text: `「${title}」${outcome}`,
+        });
+      }
     },
   );
 
@@ -495,6 +523,13 @@ function registerTools(server: McpServer, runtime: OrchestratorMcpRuntime): void
       ].join("\n");
       try {
         await sendMessage(runtime, target.row, content, "moni-orchestrator");
+        appendMoniActivity({
+          at: Date.now(),
+          kind: "nudge",
+          sessionId: session_id,
+          title: target.row.meta.title,
+          text: `督促「${target.row.meta.title}」`,
+        });
         return textResult({ accepted: true, session_id });
       } catch (error) {
         return errorResult(`督促失败：${String(error).slice(0, 200)}`);

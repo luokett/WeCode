@@ -6,7 +6,7 @@ import {
   type ModelSelection,
   type ZCodeTaskMeta,
 } from "@zcode/shared";
-import type { MonitorPolicyConfig } from "@zcode/services";
+import type { MonitorPolicyConfig, MoniOverview } from "@zcode/services";
 import { Button } from "@/components/ui/button.js";
 import { toast } from "@/components/ui/toast.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
@@ -43,6 +43,7 @@ interface MonitorBallWindowBridge {
   onAction(callback: (action: {
     type?: string;
     sessionId?: string;
+    workspacePath?: string;
     value?: string;
     text?: string;
     mode?: string;
@@ -180,6 +181,33 @@ export function MonitorBall({
       return next;
     });
   }, []);
+
+  // 胶囊面板只展示 moni 已接管的会话（host 侧上限 4）及最近动作。
+  const [moniOverview, setMoniOverview] = useState<MoniOverview | null>(null);
+  useEffect(() => {
+    if (!windowControllerService) return;
+    let cancelled = false;
+    let loading = false;
+    const load = async () => {
+      // 首次快照初始化可能超过轮询间隔，避免请求叠加。
+      if (loading) return;
+      loading = true;
+      try {
+        const next = await windowControllerService.getMoniOverview();
+        if (!cancelled) setMoniOverview(next);
+      } catch {
+        // host 尚未就绪时保留上一次数据，面板不清空。
+      } finally {
+        loading = false;
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [windowControllerService]);
 
   // 旧会话（已归档）：moni 有权限把它们重新取消归档并打开。
   const [archivedSessions, setArchivedSessions] = useState<ArchivedSessionView[]>([]);
@@ -654,9 +682,10 @@ export function MonitorBall({
         "当前会话快照（仅作参考；实时状态以工具结果为准）：",
         snapshot,
         "",
-        "可用工具：moni_session_list / moni_session_adopt / moni_session_ask / moni_session_send / moni_session_status / moni_session_reply / moni_session_nudge。",
+        "可用工具：moni_session_list / moni_session_adopt / moni_session_release / moni_session_ask / moni_session_send / moni_session_status / moni_session_reply / moni_session_nudge。",
         "需要操作或与普通会话对话时，必须先调用工具，不要声称没有权限，也不要只凭快照回答。",
-        "接管已有会话：先 session_list 找到它，再 session_adopt；发任务/追问用 session_ask；长任务用 session_send，之后用 session_status / session_reply 查看。",
+        "接管已有会话：先 session_list 找到它，再 session_adopt（最多同时接管 4 个，超出先用 session_release 释放）；发任务/追问用 session_ask；长任务用 session_send，之后用 session_status / session_reply 查看。",
+        "你的接管情况、当前正在对话的会话和最近动作会显示在胶囊面板。",
         "不要修改文件；不要替主人批准权限；删除、改权限、跨项目改动、连续失败等重大决策先停下来问主人。",
       ].join("\n");
 
@@ -798,6 +827,7 @@ export function MonitorBall({
       })),
       sessions: sessionViews,
       archived: archivedSessions,
+      moni: moniOverview,
       plan: orchestration.plan,
       planning: orchestration.planning,
       dispatchWarnings: orchestration.warnings,
@@ -815,6 +845,7 @@ export function MonitorBall({
     desktopBall,
     log,
     modelOptions,
+    moniOverview,
     monitorModel,
     orchestration.plan,
     orchestration.planning,
@@ -850,7 +881,7 @@ export function MonitorBall({
         return;
       }
       if (action.type === "open-session" && typeof action.sessionId === "string") {
-        onOpenSession?.(action.sessionId);
+        onOpenSession?.(action.sessionId, action.workspacePath);
         return;
       }
       if (action.type === "dispatch-confirm") {

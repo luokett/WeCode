@@ -202,6 +202,15 @@ export function createMonitorBallWindow(
   /** 停靠前的桌面位置：切回悬浮时回到这里。 */
   let desktopPosition: { x: number; y: number } | null = null;
 
+  /** 父窗口最小化后 Windows 可能把子窗口改成异常宽度；超出允许范围就回退到已保存宽度。 */
+  const safeWindowWidth = (width: number): number => {
+    if (width >= MIN_CONTENT_WIDTH + WINDOW_PAD && width <= MAX_CONTENT_WIDTH + WINDOW_PAD) {
+      return width;
+    }
+    const stored = readStoredPosition();
+    return stored ? stored.width + WINDOW_PAD : DEFAULT_CONTENT_WIDTH + WINDOW_PAD;
+  };
+
   const positionDocked = (): void => {
     const parent = dockParent;
     if (!parent || parent.isDestroyed() || win.isDestroyed()) return;
@@ -214,7 +223,7 @@ export function createMonitorBallWindow(
     win.setBounds({
       x: bounds.x + 16,
       y: bounds.y + 44,
-      width: current.width,
+      width: safeWindowWidth(current.width),
       height: current.height,
     });
     if (!win.isVisible()) win.showInactive();
@@ -261,6 +270,7 @@ export function createMonitorBallWindow(
     // 回到停靠前的桌面位置；进程启动就是停靠态时用上次保存的位置。
     if (!win.isDestroyed()) {
       const bounds = win.getBounds();
+      const width = safeWindowWidth(bounds.width);
       const target =
         desktopPosition ??
         (() => {
@@ -268,8 +278,8 @@ export function createMonitorBallWindow(
           return saved ? { x: saved.x, y: saved.y } : null;
         })();
       if (target) {
-        const pos = clampToWorkArea(target.x, target.y, bounds.width, bounds.height);
-        win.setBounds({ x: pos.x, y: pos.y, width: bounds.width, height: bounds.height });
+        const pos = clampToWorkArea(target.x, target.y, width, bounds.height);
+        win.setBounds({ x: pos.x, y: pos.y, width, height: bounds.height });
       }
       desktopPosition = null;
       if (!win.isVisible()) win.showInactive();

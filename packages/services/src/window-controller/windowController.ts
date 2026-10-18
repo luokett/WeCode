@@ -51,11 +51,41 @@ export type WindowHostControllerFrame =
   | WindowHostControllerTaskFrame
   | WindowHostControllerWorkspaceFrame;
 
+export interface MoniOverviewSession {
+  sessionId: string;
+  title: string;
+  workspacePath: string;
+  workspaceIdentity?: string;
+  phase: string;
+  pendingUser: boolean;
+  lastOutput: string;
+  updatedAt: number;
+}
+
+export interface MoniOverviewActivity {
+  at: number;
+  kind: string;
+  text: string;
+}
+
+/**
+ * 桌面胶囊面板用的 moni 概览：只包含 moni 已接管的会话（上限 4），
+ * 以及最近动作日志与当前状态。
+ */
+export interface MoniOverview {
+  sessions: MoniOverviewSession[];
+  activity: MoniOverviewActivity[];
+  status: "waiting" | "thinking" | "talking";
+  talkingTo?: { sessionId: string; title: string };
+  limit: number;
+}
+
 /**
  * 窗口级 Controller 服务只承载列表投影与跨 source 路由。
  * conversation/file/git/terminal 仍由 attachment 对应的 scoped facade 提供。
  */
 export interface IWindowControllerService {
+  getMoniOverview(): Promise<MoniOverview>;
   deleteArchivedTask(params: { address: WindowHostTaskAddress }): Promise<boolean>;
   deleteArchivedTasks(params: {
     address: WindowHostTaskAddress;

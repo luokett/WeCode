@@ -129,6 +129,9 @@ export type { ZCodeTaskListItem } from "./session/zcodeTaskListTypes.js";
 
 export { IWindowControllerService } from "./window-controller/windowController.js";
 export type {
+  MoniOverview,
+  MoniOverviewActivity,
+  MoniOverviewSession,
   WindowHostControllerFrame,
   WindowHostControllerMutation,
   WindowHostControllerTaskListItem,

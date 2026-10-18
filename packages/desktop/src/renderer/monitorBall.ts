@@ -24,6 +24,25 @@ interface MonitorSessionView {
   updatedAt: number;
 }
 
+interface MoniSessionView {
+  sessionId: string;
+  title: string;
+  workspacePath: string;
+  workspaceIdentity?: string;
+  phase: string;
+  pendingUser: boolean;
+  lastOutput: string;
+  updatedAt: number;
+}
+
+interface MoniOverviewView {
+  sessions: MoniSessionView[];
+  activity: { at: number; kind: string; text: string }[];
+  status: "waiting" | "thinking" | "talking";
+  talkingTo?: { sessionId: string; title: string };
+  limit: number;
+}
+
 interface DispatchModuleView {
   id: string;
   title: string;
@@ -60,6 +79,7 @@ interface MonitorStateView {
   suggestions: MonitorSuggestionView[];
   sessions: MonitorSessionView[];
   archived: MonitorSessionView[];
+  moni: MoniOverviewView | null;
   plan: DispatchPlanView | null;
   planning: boolean;
   dispatchWarnings: string[];
@@ -95,6 +115,7 @@ let state: MonitorStateView = {
   suggestions: [],
   sessions: [],
   archived: [],
+  moni: null,
   plan: null,
   planning: false,
   dispatchWarnings: [],
@@ -122,17 +143,15 @@ root.innerHTML = `
       <div class="body" id="body">
         <div class="dispatch" id="dispatch" style="display: none"></div>
         <div class="orch" id="orch" style="display: none"></div>
-        <div class="suggestions" id="suggestions"></div>
-        <div class="section-head"><span>会话</span><span id="sectionCount"></span></div>
-        <div class="list" id="list"></div>
-        <button class="section-head archived-toggle" id="archivedToggle" type="button" style="display: none">
-          <span>旧会话</span><span id="archivedCount"></span>
-        </button>
-        <div class="list" id="archivedList" style="display: none"></div>
-        <div class="empty" id="empty">
-          <p class="empty-title">还没有会话</p>
-          <p class="empty-sub">开一个任务后，moni 会在这里统揽进度。<br />中断、出错且无人等待的会话会主动提醒。</p>
+        <div class="moni-status" id="moniStatus"></div>
+        <div class="section-head"><span>moni 的会话</span><span id="sectionCount"></span></div>
+        <div class="moni-cards" id="moniCards"></div>
+        <div class="moni-empty" id="moniEmpty" style="display: none">
+          <p class="empty-title">还没有接管会话</p>
+          <p class="empty-sub">对 moni 说「接管 &lt;会话名&gt;」后，这里最多显示 4 个可直接指挥的会话。</p>
         </div>
+        <div class="moni-log-head" id="moniLogHead" style="display: none">最近动作</div>
+        <div class="moni-activity" id="moniLog"></div>
         <div class="log" id="log"></div>
       </div>
       <div class="askbar">
@@ -178,21 +197,19 @@ const ball = document.getElementById("ball")!;
 const dot = document.getElementById("dot")!;
 const capStatus = document.getElementById("capStatus")!;
 const resizeHandle = document.getElementById("resizeHandle")!;
-const suggestionsEl = document.getElementById("suggestions")!;
 const dispatchEl = document.getElementById("dispatch")!;
 const orchEl = document.getElementById("orch")!;
+const moniStatusEl = document.getElementById("moniStatus")!;
 const sectionCount = document.getElementById("sectionCount")!;
-const list = document.getElementById("list")!;
-const empty = document.getElementById("empty")!;
+const moniCardsEl = document.getElementById("moniCards")!;
+const moniEmptyEl = document.getElementById("moniEmpty")!;
+const moniLogHeadEl = document.getElementById("moniLogHead")!;
+const moniLogEl = document.getElementById("moniLog")!;
 const logEl = document.getElementById("log")!;
 const autoBtn = document.getElementById("autoBtn") as HTMLButtonElement;
 const autoLabel = document.getElementById("autoLabel")!;
 const modelSel = document.getElementById("modelSel") as HTMLSelectElement;
 const dockBtn = document.getElementById("dockBtn") as HTMLButtonElement;
-const archivedToggle = document.getElementById("archivedToggle") as HTMLButtonElement;
-const archivedCount = document.getElementById("archivedCount")!;
-const archivedList = document.getElementById("archivedList")!;
-let archivedOpen = false;
 
 function clock(at: number): string {
   return new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
@@ -207,8 +224,8 @@ function relativeTime(at: number): string {
   return `${Math.floor(diff / 86_400_000)} 天前`;
 }
 
-function phaseOf(session: MonitorSessionView): { tone: string; label: string } {
-  if (session.pending) return { tone: "wait", label: "等你回复" };
+function moniPhaseOf(session: MoniSessionView): { tone: string; label: string } {
+  if (session.pendingUser) return { tone: "wait", label: "等你处理" };
   switch (session.phase) {
     case "running":
     case "prewarming":
@@ -217,9 +234,57 @@ function phaseOf(session: MonitorSessionView): { tone: string; label: string } {
       return { tone: "bad", label: "出错" };
     case "completedInterrupted":
       return { tone: "warn", label: "已中断" };
+    case "offline":
+      return { tone: "idle", label: "未加载" };
     default:
       return { tone: "idle", label: relativeTime(session.updatedAt) };
   }
+}
+
+function renderMoni(): void {
+  const moni = state.moni;
+  if (!moni) {
+    moniStatusEl.innerHTML = `<span class="ms-dot idle"></span><span class="ms-text">正在读取 moni 状态</span>`;
+    sectionCount.textContent = "";
+    moniCardsEl.innerHTML = "";
+    moniEmptyEl.style.display = "none";
+    moniLogHeadEl.style.display = "none";
+    moniLogEl.innerHTML = "";
+    return;
+  }
+  const label =
+    moni.status === "talking"
+      ? `正在和「${moni.talkingTo?.title ?? "会话"}」对话`
+      : moni.status === "thinking"
+        ? "思考中"
+        : "等待中";
+  moniStatusEl.innerHTML = `<span class="ms-dot ${moni.status}"></span><span class="ms-text">${escapeHtml(label)}</span>`;
+  sectionCount.textContent = `${moni.sessions.length}/${moni.limit}`;
+  moniEmptyEl.style.display = moni.sessions.length === 0 ? "block" : "none";
+  moniCardsEl.innerHTML = moni.sessions
+    .map((session) => {
+      const phase = moniPhaseOf(session);
+      return `
+      <div class="moni-card" data-session="${encodeURIComponent(session.sessionId)}" data-workspace="${encodeURIComponent(session.workspacePath)}" role="button" tabindex="0">
+        <div class="mc-head">
+          <span class="mc-title">${escapeHtml(session.title)}</span>
+          <span class="mc-phase ${phase.tone}">${phase.label}</span>
+        </div>
+        <div class="mc-output">${session.lastOutput ? escapeHtml(session.lastOutput) : "暂无输出"}</div>
+        <div class="mc-meta">${relativeTime(session.updatedAt)}</div>
+      </div>`;
+    })
+    .join("");
+  const activity = moni.activity.slice(0, 5);
+  moniLogHeadEl.style.display = activity.length > 0 ? "block" : "none";
+  moniLogEl.innerHTML = activity
+    .map(
+      (entry) => `
+      <div class="ma-entry">
+        <time>${clock(entry.at)}</time><span>${escapeHtml(entry.text)}</span>
+      </div>`,
+    )
+    .join("");
 }
 
 function renderDispatch(): void {
@@ -320,9 +385,9 @@ function renderOrchestration(): void {
 
 function render(): void {
   document.body.classList.toggle("light", state.theme === "light");
-  const o = state.overview;
-  const count = state.suggestions.length;
-
+  const moni = state.moni;
+  const pendingCount = moni?.sessions.filter((session) => session.pendingUser).length ?? 0;
+  const failedCount = moni?.sessions.filter((session) => session.phase === "error").length ?? 0;
 
   autoBtn.classList.toggle("on", state.auto);
   autoBtn.setAttribute("aria-checked", String(state.auto));
@@ -338,87 +403,38 @@ function render(): void {
   if (modelSel.innerHTML !== options) modelSel.innerHTML = options;
   modelSel.value = state.model;
 
-  capStatus.textContent =
-    count > 0
-      ? `${count} 个待处理`
-      : o.failed > 0
-        ? `${o.failed} 个出错`
-        : o.running > 0
-          ? `${o.running} 个运行中`
-          : o.total > 0
-            ? "全部正常"
-            : "等待会话";
+  const adoptedCount = moni?.sessions.length ?? 0;
+  capStatus.textContent = state.orchestration
+    ? ""
+    : moni?.status === "talking"
+      ? "对话中"
+      : moni?.status === "thinking"
+        ? "思考中"
+        : adoptedCount > 0
+          ? `${adoptedCount} 个会话`
+          : "等待接管";
   if (state.orchestration) {
     const done = state.orchestration.modules.filter((module) => module.status === "done").length;
     capStatus.textContent = `编排 ${done}/${state.orchestration.modules.length}`;
   }
   renderDispatch();
   renderOrchestration();
-  shell.classList.toggle("alert", count > 0);
-  dot.className = `dot${o.failed > 0 ? " bad" : count > 0 ? " warn" : ""}`;
-
-  suggestionsEl.style.display = count > 0 ? "flex" : "none";
-  suggestionsEl.innerHTML =
-    count > 0
-      ? `<div class="sug-head"><span>需要处理</span>${
-          count > 1 ? `<button class="btn" data-act="nudge-all" type="button">全部催跑</button>` : ""
-        }</div>` +
-        state.suggestions
-          .map(
-            (item) => `
-        <div class="card" data-session="${encodeURIComponent(item.sessionId)}">
-          <div class="card-title">${escapeHtml(item.title ?? item.sessionId)}</div>
-          <div class="card-ev">${escapeHtml(item.evidence)}</div>
-          <div class="actions">
-            <button class="btn primary" data-act="nudge" type="button">立即催跑</button>
-            <button class="btn" data-act="open" type="button">打开</button>
-            <button class="btn ghost" data-act="dismiss" type="button">忽略</button>
-          </div>
-        </div>`,
-          )
-          .join("")
-      : "";
-
-  list.innerHTML = state.sessions
-    .map((session) => {
-      const phase = phaseOf(session);
-      return `
-      <div class="row-session" data-session="${encodeURIComponent(session.sessionId)}" role="button" tabindex="0">
-        <span class="row-dot ${phase.tone}"></span>
-        <span class="row-title">${escapeHtml(session.title ?? session.sessionId)}</span>
-        <span class="row-meta ${phase.tone}">${phase.label}</span>
-      </div>`;
-    })
-    .join("");
-  sectionCount.textContent = state.sessions.length > 0 ? `${state.sessions.length}` : "";
-  const archived = state.archived ?? [];
-  archivedToggle.style.display = archived.length > 0 ? "flex" : "none";
-  archivedCount.textContent = archived.length > 0 ? `${archived.length}` : "";
-  archivedList.style.display = archivedOpen && archived.length > 0 ? "flex" : "none";
-  archivedList.innerHTML = archived
-    .map(
-      (session) => `
-      <div class="row-session archived" data-session="${encodeURIComponent(session.sessionId)}" data-archived="1" role="button" tabindex="0">
-        <span class="row-dot"></span>
-        <span class="row-title">${escapeHtml(session.title ?? session.sessionId)}</span>
-        <span class="row-meta">${relativeTime(session.updatedAt)}</span>
-      </div>`,
-    )
-    .join("");
-  empty.style.display = state.sessions.length === 0 && archived.length === 0 ? "block" : "none";
+  renderMoni();
+  shell.classList.toggle("alert", pendingCount > 0);
+  dot.className = `dot${failedCount > 0 ? " bad" : pendingCount > 0 ? " warn" : ""}`;
 
   logEl.style.display = state.log.length > 0 ? "block" : "none";
   logEl.innerHTML =
     state.log.length > 0
-      ? `<div class="log-head">最近动作</div>${state.log
-          .slice(0, 5)
+      ? state.log
+          .slice(0, 3)
           .map(
             (entry) => `
         <div class="log-entry${entry.tone === "error" ? " error" : ""}">
           <time>${clock(entry.at)}</time><span>${escapeHtml(entry.text)}</span>
         </div>`,
           )
-          .join("")}`
+          .join("")
       : "";
 }
 
@@ -474,11 +490,14 @@ document.getElementById("body")!.addEventListener("click", (event) => {
     api?.action({ type: "open-session", sessionId: decodeURIComponent(orchRow.dataset.session) });
     return;
   }
-  const row = target.closest(".row-session") as HTMLElement | null;
-  if (row?.dataset.session) {
+  const moniCard = target.closest(".moni-card") as HTMLElement | null;
+  if (moniCard?.dataset.session) {
     api?.action({
-      type: row.dataset.archived === "1" ? "open-archived" : "open",
-      sessionId: decodeURIComponent(row.dataset.session),
+      type: "open-session",
+      sessionId: decodeURIComponent(moniCard.dataset.session),
+      workspacePath: moniCard.dataset.workspace
+        ? decodeURIComponent(moniCard.dataset.workspace)
+        : undefined,
     });
   }
 });
@@ -486,12 +505,6 @@ document.getElementById("body")!.addEventListener("click", (event) => {
 autoBtn.addEventListener("click", (event) => {
   event.stopPropagation();
   api?.action({ type: "toggle-auto" });
-});
-
-archivedToggle.addEventListener("click", (event) => {
-  event.stopPropagation();
-  archivedOpen = !archivedOpen;
-  render();
 });
 
 modelSel.addEventListener("click", (event) => event.stopPropagation());
