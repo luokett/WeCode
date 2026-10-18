@@ -650,10 +650,14 @@ export function MonitorBall({
         text,
         "",
         "——",
-        "你是小w，负责统管本工作区所有会话。当前会话快照：",
+        "你是小w，第三级编排器，可以直接指挥普通会话来完成任务。",
+        "当前会话快照（仅作参考；实时状态以工具结果为准）：",
         snapshot,
         "",
-        "回答时只做状态分析和建议，不要修改任何文件；需要执行操作时告诉我该在面板里点哪里。",
+        "可用工具：xiaow_session_list / xiaow_session_adopt / xiaow_session_ask / xiaow_session_send / xiaow_session_status / xiaow_session_reply / xiaow_session_nudge。",
+        "需要操作或与普通会话对话时，必须先调用工具，不要声称没有权限，也不要只凭快照回答。",
+        "接管已有会话：先 session_list 找到它，再 session_adopt；发任务/追问用 session_ask；长任务用 session_send，之后用 session_status / session_reply 查看。",
+        "不要修改文件；不要替主人批准权限；删除、改权限、跨项目改动、连续失败等重大决策先停下来问主人。",
       ].join("\n");
 
       const createSession = async (): Promise<{
