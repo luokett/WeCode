@@ -518,7 +518,7 @@ function readOrCreateToken(): string {
   } catch {
     // create below
   }
-  const token = readOrCreateToken();
+  const token = randomBytes(24).toString("hex");
   mkdirSync(registryDir, { recursive: true });
   writeFileSync(tokenFile, token);
   return token;
