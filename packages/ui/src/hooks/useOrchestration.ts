@@ -491,7 +491,10 @@ async function waitForPlan(params: {
     if (assistant.checkpointState !== undefined) continue;
     const parsed = parsePlan(assistant.content);
     if (parsed) return parsed;
-    throw new Error("计划格式无法解析，请重试");
+    // 流式过程中可能先看到中间回复；只在整轮结束后仍解析失败才报错。
+    if (snapshot.meta.status !== "running") {
+      throw new Error("计划格式无法解析，请重试");
+    }
   }
   throw new Error("等待小w 拆解超时");
 }
