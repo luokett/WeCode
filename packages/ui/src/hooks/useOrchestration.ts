@@ -407,7 +407,8 @@ export function useOrchestration(params: {
         continue;
       }
 
-      if (status === "error") {
+      // error / null / 其他终态：上一轮异常或被回收，按中断处理。
+      if (status !== "running" && status !== "completed") {
         if (now - module.lastActionAt < NUDGE_GAP_MS) continue;
         if (module.attempts >= MAX_ATTEMPTS) {
           module.status = "blocked";
