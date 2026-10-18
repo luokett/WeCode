@@ -23,32 +23,26 @@ export function ZCodeAboutLogo({ className }: { className?: string }) {
 export function ZCodeWordmarkLogo({ className }: { className?: string }) {
   return (
     <svg
-      width="260"
+      width="250"
       height="54"
-      viewBox="0 0 260 54"
+      viewBox="0 0 250 54"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={cn("shrink-0 text-current", className)}
       aria-hidden="true"
       focusable="false"
     >
-      <defs>
-        {/* 首字母 W：直接取应用图标 / 模型设置里的新版丝带 W（三个尖顶基本齐平），
-            用 PNG 的 alpha 做遮罩再用 currentColor 填充；其他字母保持原样。 */}
-        <mask
-          id="wecode-wordmark-w"
-          maskUnits="userSpaceOnUse"
-          x="0"
-          y="0"
-          width="260"
-          height="54"
-          style={{ maskType: "alpha" }}
-        >
-          <image href={wecodeWUrl} x="0" y="0" width="74" height="54" preserveAspectRatio="xMidYMid meet" />
-        </mask>
-      </defs>
-      <rect x="0" y="0" width="74" height="54" fill="currentColor" mask="url(#wecode-wordmark-w)" />
-      <g transform="translate(16 0)">
+      {/* 首字母 W：三个尖顶基本齐平、圆角折线（应用图标/模型设置同款造型）；
+          其余 ECODE 字母保持原路径，仅整体右移 6px 给新 W 让位。 */}
+      <path
+        d="M6 10 L20 46 L33 12 L46 46 L60 10"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="10"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      <g transform="translate(6 0)">
         <path
           d="M64 10 H95 V52 H64 Z M73 19 H86 V27 H73 Z M73 36 H95 V45 H73 Z"
           fill="currentColor"

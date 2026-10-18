@@ -146,9 +146,9 @@ root.innerHTML = `
       <span class="label">小w</span>
       <span class="cap-status" id="capStatus"></span>
       <span class="cap-mark" aria-hidden="true">
-        <span class="cap-w"></span>
-        <svg class="cap-letters" viewBox="80 0 180 54" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <g transform="translate(16 0)">
+        <svg viewBox="0 0 250 54" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M6 10 L20 46 L33 12 L46 46 L60 10" fill="none" stroke="currentColor" stroke-width="10" stroke-linejoin="round" stroke-linecap="round" />
+          <g transform="translate(6 0)">
             <path d="M64 10 H95 V52 H64 Z M73 19 H86 V27 H73 Z M73 36 H95 V45 H73 Z" fill="currentColor" fill-rule="evenodd" />
             <path d="M131 20 L131 0 L100 0 L100 52 L131 52 L131 32 L122 32 L122 43 L109 43 L109 9 L122 9 L122 20 Z" fill="currentColor" fill-rule="evenodd" />
             <path d="M136 10 H168 V52 H136 Z M145 19 H159 V43 H145 Z" fill="currentColor" fill-rule="evenodd" />
