@@ -115,15 +115,6 @@ let startScreenY = 0;
 root.innerHTML = `
   <div class="shell" id="shell">
     <div class="panel" id="panel" aria-hidden="true">
-      <div class="head">
-        <span class="name">小w</span>
-        <button class="auto" id="autoBtn" type="button" role="switch" aria-checked="false">
-          <span class="auto-dot"></span><span id="autoLabel">自动督促</span>
-        </button>
-        <button class="dock-btn" id="dockBtn" type="button">停靠应用</button>
-        <button class="close" id="closeBtn" type="button" aria-label="收起面板">×</button>
-      </div>
-      <div class="status" id="status"></div>
       <div class="modelbar">
         <label for="modelSel">模型</label>
         <select id="modelSel"></select>
@@ -150,7 +141,7 @@ root.innerHTML = `
       </div>
       <div class="foot">拖动胶囊可移位 · 回车发送</div>
     </div>
-    <button class="ball" id="ball" type="button" aria-label="小w 全局监控">
+    <div class="ball" id="ball" role="button" tabindex="0" aria-label="小w 全局监控">
       <span class="dot" id="dot"></span>
       <span class="label">小w</span>
       <span class="cap-status" id="capStatus"></span>
@@ -164,10 +155,17 @@ root.innerHTML = `
           <path d="M212 10 H243 V52 H212 Z M221 19 H234 V27 H221 Z M221 36 H243 V45 H221 Z" fill="currentColor" fill-rule="evenodd" />
         </svg>
       </span>
+      <span class="cap-controls">
+        <button class="auto" id="autoBtn" type="button" role="switch" aria-checked="false">
+          <span class="auto-dot"></span><span id="autoLabel">自动督促</span>
+        </button>
+        <button class="dock-btn" id="dockBtn" type="button">停靠应用</button>
+        <button class="close" id="closeBtn" type="button" aria-label="收起面板">×</button>
+      </span>
       <span class="chev" aria-hidden="true">
         <svg width="8" height="5" viewBox="0 0 8 5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l3 3 3-3"/></svg>
       </span>
-    </button>
+    </div>
     <span class="resize-handle" id="resizeHandle" aria-hidden="true"></span>
   </div>
 `;
@@ -178,7 +176,6 @@ const ball = document.getElementById("ball")!;
 const dot = document.getElementById("dot")!;
 const capStatus = document.getElementById("capStatus")!;
 const resizeHandle = document.getElementById("resizeHandle")!;
-const status = document.getElementById("status")!;
 const suggestionsEl = document.getElementById("suggestions")!;
 const dispatchEl = document.getElementById("dispatch")!;
 const orchEl = document.getElementById("orch")!;
@@ -324,14 +321,10 @@ function render(): void {
   const o = state.overview;
   const count = state.suggestions.length;
 
-  status.innerHTML =
-    `<b>${o.total}</b> 个会话 · 运行 <b>${o.running}</b> · 等用户 <b>${o.waiting}</b> · ` +
-    `<span class="${o.interrupted > 0 ? "warn" : ""}">中断 <b>${o.interrupted}</b></span> · ` +
-    `<span class="${o.failed > 0 ? "bad" : ""}">出错 <b>${o.failed}</b></span>`;
 
   autoBtn.classList.toggle("on", state.auto);
   autoBtn.setAttribute("aria-checked", String(state.auto));
-  autoLabel.textContent = state.auto ? "自动督促 · 开" : "自动督促 · 关";
+  autoLabel.textContent = "自动督促";
 
   const options = [`<option value="">跟随当前会话</option>`]
     .concat(
@@ -431,11 +424,26 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
 
+let collapseTimer = 0;
 function setExpanded(next: boolean): void {
   expanded = next;
+  shell.classList.toggle("open", expanded);
   panel.classList.toggle("open", expanded);
   panel.setAttribute("aria-hidden", String(!expanded));
-  api?.setExpanded(expanded);
+  if (next) {
+    if (collapseTimer) {
+      window.clearTimeout(collapseTimer);
+      collapseTimer = 0;
+    }
+    api?.setExpanded(true);
+    return;
+  }
+  // 先播收拢动画，再让主进程缩窗口；期间重新展开则取消缩窗。
+  if (collapseTimer) window.clearTimeout(collapseTimer);
+  collapseTimer = window.setTimeout(() => {
+    collapseTimer = 0;
+    if (!expanded) api?.setExpanded(false);
+  }, 190);
 }
 
 document.getElementById("body")!.addEventListener("click", (event) => {
@@ -530,6 +538,11 @@ window.addEventListener("keydown", (event) => {
 // 拖动胶囊：位移由主进程按屏幕光标计算；这里只负责起止和点击判定。
 ball.addEventListener("pointerdown", (event) => {
   if (event.button !== 0) return;
+  if ((event.target as HTMLElement).closest(".cap-controls")) {
+    dragging = false;
+    moved = false;
+    return;
+  }
   // 停靠模式下胶囊钉在主窗口上，不允许拖走；点击仍正常展开/收起。
   if (dockMode !== "desktop") {
     dragging = false;
@@ -552,6 +565,11 @@ ball.addEventListener("pointermove", (event) => {
   shell.classList.add("dragging");
 });
 ball.addEventListener("pointerup", (event) => {
+  if ((event.target as HTMLElement).closest(".cap-controls")) {
+    dragging = false;
+    shell.classList.remove("dragging");
+    return;
+  }
   dragging = false;
   shell.classList.remove("dragging");
   ball.releasePointerCapture?.(event.pointerId);

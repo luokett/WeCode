@@ -26,12 +26,13 @@ const INSET = 10;
 const CAPSULE_TOP = 8;
 const CAPSULE_HEIGHT = 36;
 const PANEL_HEIGHT = 540;
-const PANEL_GAP = 8;
+// 面板顶边与胶囊底边相接：展开时胶囊像被拉长成整块面板，而不是球下面另挂一张卡。
+const PANEL_TOP = CAPSULE_TOP + CAPSULE_HEIGHT; // 44
 const COLLAPSED_HEIGHT = CAPSULE_TOP + CAPSULE_HEIGHT + 12; // 56
-const EXPANDED_HEIGHT = CAPSULE_TOP + CAPSULE_HEIGHT + PANEL_GAP + PANEL_HEIGHT + 10; // 602
+const EXPANDED_HEIGHT = PANEL_TOP + PANEL_HEIGHT + 10; // 594
 const WINDOW_PAD = INSET * 2;
 const DEFAULT_CONTENT_WIDTH = 400;
-const MIN_CONTENT_WIDTH = 280;
+const MIN_CONTENT_WIDTH = 320;
 const MAX_CONTENT_WIDTH = 560;
 const CHANNELS = {
   ready: "monitor-ball:ready",
