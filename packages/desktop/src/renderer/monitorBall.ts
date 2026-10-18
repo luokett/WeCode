@@ -187,7 +187,7 @@ root.innerHTML = `
         <button class="auto" id="autoBtn" type="button" role="switch" aria-checked="false">
           <span class="auto-dot"></span><span id="autoLabel">自动督促</span>
         </button>
-        <button class="close" id="closeBtn" type="button" aria-label="收起面板">×</button>
+        <button class="close" id="closeBtn" type="button" aria-label="隐藏悬浮球" title="隐藏悬浮球">×</button>
       </span>
       <span class="chev" aria-hidden="true">
         <svg width="8" height="5" viewBox="0 0 8 5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l3 3 3-3"/></svg>
@@ -506,7 +506,8 @@ modelSel.addEventListener("change", () => {
 
 document.getElementById("closeBtn")!.addEventListener("click", (event) => {
   event.stopPropagation();
-  setExpanded(false);
+  // 胶囊上的 × 与面板里的隐藏按钮一致：隐藏整个悬浮球，并同步侧栏眼睛状态。
+  void api?.hide();
 });
 
 document.getElementById("panelHide")!.addEventListener("click", (event) => {
