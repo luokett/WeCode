@@ -104,6 +104,7 @@ declare global {
       resizeEnd(): void;
       setExpanded(expanded: boolean): void;
       getExpanded(): Promise<boolean>;
+      onForceCollapse(callback: () => void): () => void;
       hide(): Promise<void>;
     };
   }
@@ -609,6 +610,7 @@ const endResize = (event?: PointerEvent): void => {
 resizeHandle.addEventListener("pointerup", (event) => endResize(event));
 resizeHandle.addEventListener("pointercancel", () => endResize());
 
+api?.onForceCollapse(() => setExpanded(false));
 api?.onState((next) => {
   state = next;
   render();

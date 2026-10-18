@@ -49,6 +49,7 @@ const CHANNELS = {
   expand: "monitor-ball:expand",
   getVisible: "monitor-ball:get-visible",
   setVisible: "monitor-ball:set-visible",
+  forceCollapse: "monitor-ball:force-collapse",
 } as const;
 
 function readStoredVisible(): boolean {
@@ -445,7 +446,8 @@ export function createMonitorBallWindow(
       if (!win.isVisible()) win.showInactive();
       return;
     }
-    // 保留展开状态：再次显示时回到隐藏前的形态，渲染层不会和窗口尺寸脱节。
+    // 隐藏前让渲染层收拢面板；再次显示时回到短胶囊。
+    win.webContents.send(CHANNELS.forceCollapse);
     win.hide();
   };
 
