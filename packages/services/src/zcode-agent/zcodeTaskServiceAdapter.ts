@@ -119,6 +119,7 @@ import {
   type ZCodeUserInputResponse,
   type ZCodeAgentMcpServer,
 } from "@zcode/shared";
+import { appendOrchestratorMcpServer } from "../orchestrator/orchestratorMcp.js";
 import type {
   ZCodeTaskListQuery,
   ZCodeTaskListResult,
@@ -1920,7 +1921,9 @@ export function createZCodeTaskServiceAdapter(
             }
           : undefined);
       const draftSessionId = params.draftSessionId?.trim();
-      const mcpServers = await resolveProductMcpServers(params.mcpServers);
+      const mcpServers = await resolveProductMcpServers(
+        appendOrchestratorMcpServer(params.workspacePath, params.mcpServers),
+      );
       let snapshot: ZCodeSessionStateSnapshot | null = null;
       if (draftSessionId && !mcpServers) {
         try {

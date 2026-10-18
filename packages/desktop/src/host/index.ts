@@ -159,6 +159,7 @@ import {
 } from "./windowRemoteConnectionRegistry.js";
 import { pushDynamicWorkflowUserModeToRemoteHosts } from "./remoteDynamicWorkflowUserMode.js";
 import { createWindowHostControllerRuntime } from "./windowHostControllerService.js";
+import { startOrchestratorMcpServer } from "./orchestratorMcpServer.js";
 import { resolveAutomationSubmissionModelSelection } from "./automationModelSelection.js";
 import { createRemoteConnectionProgressContext } from "@zcode/server/remote/remoteConnectionProgressContext.js";
 import { startHostSelfResourceTelemetry } from "./hostSelfResourceTelemetry.js";
@@ -1938,6 +1939,15 @@ const windowHostControllerRuntime = createWindowHostControllerRuntime({
     };
   },
 });
+
+// 小w 编排器 MCP：host 内置 HTTP 端点，仅注入 xiaow 工作区的任务。
+void startOrchestratorMcpServer(windowHostControllerRuntime, logger)
+  .then((handle) => {
+    process.once("exit", () => handle.dispose());
+  })
+  .catch((error) => {
+    logger.warn("[orchestrator-mcp] start failed", error);
+  });
 
 function wireLocalResourceTelemetry(services: ServiceCollection): void {
   activeLocalResourceTelemetry?.dispose();

@@ -379,3 +379,10 @@ export { createHighspeedMockTransport } from "./highspeed/highspeedMockTransport
 
 export { IGenUiService } from "./gen-ui/contract.js";
 export type { GenUiPrepareParams } from "./gen-ui/contract.js";
+
+export {
+  appendOrchestratorMcpServer,
+  getOrchestratorMcpServer,
+  isXiaowWorkspacePath,
+  setOrchestratorMcpServer,
+} from "./orchestrator/orchestratorMcp.js";
