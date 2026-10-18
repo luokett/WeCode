@@ -277,8 +277,8 @@ function renderDispatch(): void {
         </label>
       </div>
       <div class="actions">
-        <button class="link primary" data-act="dispatch-confirm" type="button">确认派发</button>
-        <button class="link subtle" data-act="dispatch-cancel" type="button">取消</button>
+        <button class="btn primary" data-act="dispatch-confirm" type="button">确认派发</button>
+        <button class="btn ghost" data-act="dispatch-cancel" type="button">取消</button>
       </div>
     </div>`;
 }
@@ -314,7 +314,7 @@ function renderOrchestration(): void {
         )
         .join("")}
       <div class="actions">
-        <button class="link subtle" data-act="orchestration-cancel" type="button">取消编排</button>
+        <button class="btn ghost" data-act="orchestration-cancel" type="button">取消编排</button>
       </div>
     </div>`;
 }
@@ -366,7 +366,7 @@ function render(): void {
   suggestionsEl.innerHTML =
     count > 0
       ? `<div class="sug-head"><span>需要处理</span>${
-          count > 1 ? `<button class="link" data-act="nudge-all" type="button">全部催跑</button>` : ""
+          count > 1 ? `<button class="btn" data-act="nudge-all" type="button">全部催跑</button>` : ""
         }</div>` +
         state.suggestions
           .map(
@@ -375,9 +375,9 @@ function render(): void {
           <div class="card-title">${escapeHtml(item.title ?? item.sessionId)}</div>
           <div class="card-ev">${escapeHtml(item.evidence)}</div>
           <div class="actions">
-            <button class="link primary" data-act="nudge" type="button">立即催跑</button>
-            <button class="link" data-act="open" type="button">打开</button>
-            <button class="link subtle" data-act="dismiss" type="button">忽略</button>
+            <button class="btn primary" data-act="nudge" type="button">立即催跑</button>
+            <button class="btn" data-act="open" type="button">打开</button>
+            <button class="btn ghost" data-act="dismiss" type="button">忽略</button>
           </div>
         </div>`,
           )
