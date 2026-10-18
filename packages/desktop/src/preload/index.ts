@@ -273,8 +273,6 @@ contextBridge.exposeInMainWorld("monitorBall", {
   dragEnd: () => ipcRenderer.send("monitor-ball:drag-end"),
   resizeStart: () => ipcRenderer.send("monitor-ball:resize-start"),
   resizeEnd: () => ipcRenderer.send("monitor-ball:resize-end"),
-  getDockMode: () => ipcRenderer.invoke("monitor-ball:get-dock") as Promise<"desktop" | "app">,
-  setDockMode: (mode: "desktop" | "app") => ipcRenderer.send("monitor-ball:dock", mode),
   setExpanded: (expanded: boolean) => ipcRenderer.send("monitor-ball:expand", expanded),
   pushState: (state: unknown) => ipcRenderer.send("monitor-ball:push-state", state),
   onAction: (callback: (action: unknown) => void) => {
@@ -346,6 +344,11 @@ contextBridge.exposeInMainWorld("zcode", {
   log: (level: "info" | "warn" | "error", args: unknown[]) =>
     ipcRenderer.send(PlatformChannels.Log, { level, args }),
   /** 打开系统目录选择框，返回选中路径或 null */
+  /** moni 桌面悬浮球显隐（侧栏 moni 标题旁的开关） */
+  getMonitorBallVisible: (): Promise<boolean> =>
+    ipcRenderer.invoke("monitor-ball:get-visible"),
+  setMonitorBallVisible: (visible: boolean): Promise<void> =>
+    ipcRenderer.invoke("monitor-ball:set-visible", visible),
   selectDirectory: (): Promise<string | null> =>
     ipcRenderer.invoke(PlatformChannels.SelectDirectory),
   /** 打开系统文件选择框，返回选中文件路径或 null */

@@ -102,8 +102,6 @@ declare global {
       dragEnd(): void;
       resizeStart(): void;
       resizeEnd(): void;
-      getDockMode(): Promise<"desktop" | "app">;
-      setDockMode(mode: "desktop" | "app"): void;
       setExpanded(expanded: boolean): void;
     };
   }
@@ -127,7 +125,6 @@ let state: MonitorStateView = {
   log: [],
 };
 let expanded = false;
-let dockMode: "desktop" | "app" = "desktop";
 let dragging = false;
 let moved = false;
 let startScreenX = 0;
@@ -180,7 +177,6 @@ root.innerHTML = `
         <button class="auto" id="autoBtn" type="button" role="switch" aria-checked="false">
           <span class="auto-dot"></span><span id="autoLabel">自动督促</span>
         </button>
-        <button class="dock-btn" id="dockBtn" type="button">停靠应用</button>
         <button class="close" id="closeBtn" type="button" aria-label="收起面板">×</button>
       </span>
       <span class="chev" aria-hidden="true">
@@ -209,7 +205,6 @@ const logEl = document.getElementById("log")!;
 const autoBtn = document.getElementById("autoBtn") as HTMLButtonElement;
 const autoLabel = document.getElementById("autoLabel")!;
 const modelSel = document.getElementById("modelSel") as HTMLSelectElement;
-const dockBtn = document.getElementById("dockBtn") as HTMLButtonElement;
 
 function clock(at: number): string {
   return new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
@@ -558,12 +553,6 @@ ball.addEventListener("pointerdown", (event) => {
     moved = false;
     return;
   }
-  // 停靠模式下胶囊钉在主窗口上，不允许拖走；点击仍正常展开/收起。
-  if (dockMode !== "desktop") {
-    dragging = false;
-    moved = false;
-    return;
-  }
   dragging = true;
   moved = false;
   // 用 screenX/screenY 判定点击阈值：窗口跟着光标移动时 clientX 会回到原值，
@@ -615,25 +604,6 @@ const endResize = (event?: PointerEvent): void => {
 };
 resizeHandle.addEventListener("pointerup", (event) => endResize(event));
 resizeHandle.addEventListener("pointercancel", () => endResize());
-
-// 停靠/悬浮切换：停靠时窗口成为主窗口的子窗口，钉在 app 顶部。
-function updateDockButton(): void {
-  dockBtn.textContent = dockMode === "app" ? "悬浮桌面" : "停靠应用";
-}
-dockBtn.addEventListener("click", (event) => {
-  event.stopPropagation();
-  dockMode = dockMode === "app" ? "desktop" : "app";
-  api?.setDockMode(dockMode);
-  updateDockButton();
-  if (dockMode === "app" && expanded) setExpanded(false);
-});
-void api
-  ?.getDockMode()
-  .then((mode) => {
-    dockMode = mode === "app" ? "app" : "desktop";
-    updateDockButton();
-  })
-  .catch(() => undefined);
 
 api?.onState((next) => {
   state = next;

@@ -7,6 +7,7 @@ import {
   useState,
   type CSSProperties,
   type MouseEvent,
+  type ReactNode,
 } from "react";
 import {
   CheckIcon,
@@ -46,6 +47,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
+import { ZCodeAboutLogo } from "@/components/ui/ZCodeAboutLogo.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   buildWorkspaceSessionKey,
@@ -154,6 +156,8 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   itemStyle,
   sortableBindings,
   isDragging = false,
+  variant = "default",
+  headerAction,
 }: {
   tab: WorkspaceTabState;
   isActiveWorkspace: boolean;
@@ -190,6 +194,10 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   itemStyle?: CSSProperties;
   sortableBindings?: SortableBindings;
   isDragging?: boolean;
+  /** moni 用独立样式，与普通项目文件夹行区分。 */
+  variant?: "default" | "moni";
+  /** 标题右侧的额外操作（moni 的悬浮球显隐开关）。 */
+  headerAction?: ReactNode;
 }) {
   const { intl } = useZCodeIntl();
   const workspaceZCodeState = useZCodeSessionStore((state) =>
@@ -724,6 +732,11 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     });
   }, [remoteWorkspaceError]);
   const renderWorkspaceIcon = () => {
+    if (variant === "moni") {
+      return (
+        <ZCodeAboutLogo className="h-4 w-4 object-contain invert dark:invert-0" />
+      );
+    }
     // workspace 行之前在 hover/展开时会把目录图标切成箭头，
     // 视觉上会多出一层“树形展开控件”的暗示；当前交互只需要保留项目图标本身，
     // 这样能减少噪音，也避免用户把它理解成独立的箭头开关。
@@ -751,7 +764,16 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       <span className="relative flex size-4 shrink-0 items-center justify-center">
         {renderWorkspaceIcon()}
       </span>
-      <div className="min-w-0 truncate text-ui-base text-foreground-subtle">{workspaceSidebarLabel}</div>
+      <div
+        className={cn(
+          "min-w-0 truncate text-ui-base",
+          variant === "moni"
+            ? "font-medium text-foreground"
+            : "text-foreground-subtle",
+        )}
+      >
+        {workspaceSidebarLabel}
+      </div>
       {!isExpanded && taskListHasUnread ? (
         <span
           aria-hidden="true"
@@ -833,6 +855,8 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                    */
                   "flex h-8 min-w-0 flex-1 justify-start gap-2 rounded-lg pl-2.5 pr-1 text-left text-foreground aria-expanded:bg-transparent aria-expanded:text-foreground",
                   "hover:bg-surface-hover hover:text-foreground",
+                  variant === "moni" &&
+                    "bg-surface-hover/50 ring-1 ring-border/70 hover:bg-surface-hover/75",
                   isDisconnectedRemoteWorkspace &&
                     "hover:bg-transparent aria-expanded:bg-transparent",
                   sortableBindings && "cursor-grab active:cursor-grabbing",
@@ -901,6 +925,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                 )}
 
                 <div className="flex shrink-0 items-center gap-2">
+                  {headerAction}
                   {/* {isRemoteWorkspace && isReconnectPending ? (
                     <ReconnectingRemoteWorkspaceLogTooltip
                       logs={reconnectRuntimeLogs}

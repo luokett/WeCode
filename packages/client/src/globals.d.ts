@@ -123,6 +123,10 @@ declare global {
       listSSHConfigAliases(): Promise<SSHConfigAliasOption[]>;
       /** renderer 日志通过 IPC 传到 main 进程统一存储 */
       log(level: "info" | "warn" | "error", args: unknown[]): void;
+      /** moni 桌面悬浮球是否显示 */
+      getMonitorBallVisible?(): Promise<boolean>;
+      /** 显示/隐藏 moni 桌面悬浮球 */
+      setMonitorBallVisible?(visible: boolean): Promise<void>;
       /** 打开系统目录选择框，返回选中路径或 null */
       selectDirectory(): Promise<string | null>;
       /** 打开系统文件选择框，返回选中文件路径或 null */

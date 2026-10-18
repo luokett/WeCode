@@ -17,6 +17,8 @@ import {
   CalendarClock,
   Clock3,
   Cloud,
+  Eye,
+  EyeOff,
   Folder,
   FolderOpen,
   Hash,
@@ -92,6 +94,7 @@ import {
   reorderSidebarPurposeSections,
 } from "@/lib/sidebarPurposeSectionPreferences.js";
 import { useShortcutCommandLabel } from "@/shortcuts/useShortcutBindings.js";
+import { useOptionalPlatform } from "@/hooks/usePlatform.js";
 import { setPendingSettingsSectionIntent } from "@/lib/settingsNavigation.js";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
 import {
@@ -129,6 +132,7 @@ import {
   SortableWorkspaceSidebarItem,
   restrictVerticalDragWithinContainer,
 } from "./SortableWorkspaceSidebar.js";
+import { WorkspaceSidebarItem } from "./WorkspaceSidebarItem.js";
 import {
   resolveSidebarTaskGroupTogglePresentation,
   type SidebarTaskGroupTogglePresentation,
@@ -389,9 +393,48 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     () => partitionWorkspaceTabsByPurpose(workspaceTabs),
     [workspaceTabs],
   );
+  // moni 不是普通项目：从项目区抽出来，固定在侧栏最上方单独展示。
+  const moniWorkspaceTab = useMemo(
+    () =>
+      workspaceTabs.find((tab) =>
+        tab.workspacePath.replace(/\\/g, "/").replace(/\/+$/, "").endsWith("/.wecode/workspace/moni"),
+      ) ?? null,
+    [workspaceTabs],
+  );
+  const sidebarProjectTabs = useMemo(
+    () => projectWorkspaceTabs.filter((tab) => tab !== moniWorkspaceTab),
+    [moniWorkspaceTab, projectWorkspaceTabs],
+  );
+  const sidebarConversationTabs = useMemo(
+    () => conversationWorkspaceTabs.filter((tab) => tab !== moniWorkspaceTab),
+    [conversationWorkspaceTabs, moniWorkspaceTab],
+  );
+  const [moniExpanded, setMoniExpanded] = useState(true);
+  const platform = useOptionalPlatform();
+  const canToggleMoniBall = Boolean(
+    platform?.getMonitorBallVisible && platform?.setMonitorBallVisible,
+  );
+  const [moniBallVisible, setMoniBallVisible] = useState(true);
+  useEffect(() => {
+    if (!canToggleMoniBall) return;
+    let cancelled = false;
+    void platform?.getMonitorBallVisible?.().then((value) => {
+      if (!cancelled && typeof value === "boolean") setMoniBallVisible(value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [canToggleMoniBall, platform]);
+  const toggleMoniBall = useCallback(() => {
+    setMoniBallVisible((current) => {
+      const next = !current;
+      void platform?.setMonitorBallVisible?.(next);
+      return next;
+    });
+  }, [platform]);
   const workspacePaths = useMemo(
-    () => projectWorkspaceTabs.map((tab) => tab.workspacePath),
-    [projectWorkspaceTabs],
+    () => sidebarProjectTabs.map((tab) => tab.workspacePath),
+    [sidebarProjectTabs],
   );
   const areAllWorkspaceGroupsExpanded = useMemo(
     () =>
@@ -622,24 +665,34 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   });
   const effectiveTaskViewMode =
     isWebRemoteControlSidebar && taskViewMode === "grouped" ? "workspace" : taskViewMode;
-  const visibleWorkspaceTaskKeys = useMemo(
-    () =>
-      resolveVisibleWorkspaceTaskKeys({
-        enabled:
-          !isWebRemoteControlSidebar &&
-          effectiveTaskViewMode === "workspace" &&
-          purposeSectionPreferences.projectsExpanded,
-        expandedWorkspacePaths,
-        workspaces: projectWorkspaceTabs,
-      }),
-    [
-      effectiveTaskViewMode,
+  const visibleWorkspaceTaskKeys = useMemo(() => {
+    const keys = resolveVisibleWorkspaceTaskKeys({
+      enabled:
+        !isWebRemoteControlSidebar &&
+        effectiveTaskViewMode === "workspace" &&
+        purposeSectionPreferences.projectsExpanded,
       expandedWorkspacePaths,
-      isWebRemoteControlSidebar,
-      projectWorkspaceTabs,
-      purposeSectionPreferences.projectsExpanded,
-    ],
-  );
+      workspaces: sidebarProjectTabs,
+    });
+    if (!isWebRemoteControlSidebar && moniWorkspaceTab && moniExpanded) {
+      // moni 不在项目区，独立展开时也要保留自己的分页进度。
+      keys.add(
+        buildTaskWorkspaceKey(
+          moniWorkspaceTab.workspacePath,
+          moniWorkspaceTab.workspaceIdentity,
+        ),
+      );
+    }
+    return keys;
+  }, [
+    effectiveTaskViewMode,
+    expandedWorkspacePaths,
+    isWebRemoteControlSidebar,
+    moniExpanded,
+    moniWorkspaceTab,
+    sidebarProjectTabs,
+    purposeSectionPreferences.projectsExpanded,
+  ]);
   useEffect(() => {
     // 交互规则：分页进度只属于当前可见且已展开的 workspace。
     // 单组/项目区/全部收起、切换视图或移除 workspace 都通过同一可见集合清理，
@@ -742,6 +795,19 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       ),
     [workspaceTaskLists.groups],
   );
+  const moniWorkspaceKey = useMemo(
+    () =>
+      moniWorkspaceTab
+        ? buildTaskWorkspaceKey(
+            moniWorkspaceTab.workspacePath,
+            moniWorkspaceTab.workspaceIdentity,
+          )
+        : null,
+    [moniWorkspaceTab],
+  );
+  const moniTaskGroup = moniWorkspaceKey
+    ? workspaceTaskGroupByKey.get(moniWorkspaceKey)
+    : undefined;
   const handleShowMoreWorkspaceTasks = useCallback((workspaceKey: string) => {
     setWorkspaceTaskVisibleLimitByKey((current) =>
       increaseWorkspaceTaskVisibleLimit(current, workspaceKey),
@@ -834,21 +900,21 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
       const indices = resolveWorkspaceDragGlobalIndices({
         activeId: String(active.id),
         overId: String(over.id),
-        projectTabs: projectWorkspaceTabs,
+        projectTabs: sidebarProjectTabs,
         workspaceTabs,
       });
       if (indices) {
         reorderWorkspaceTabs(indices.fromIndex, indices.toIndex);
       }
     },
-    [projectWorkspaceTabs, reorderWorkspaceTabs, resetWorkspaceDrag, workspaceTabs],
+    [sidebarProjectTabs, reorderWorkspaceTabs, resetWorkspaceDrag, workspaceTabs],
   );
   const activeWorkspaceDragTab = useMemo(
     () =>
       activeWorkspaceDragId
-        ? (projectWorkspaceTabs.find((tab) => tab.id === activeWorkspaceDragId) ?? null)
+        ? (sidebarProjectTabs.find((tab) => tab.id === activeWorkspaceDragId) ?? null)
         : null,
-    [activeWorkspaceDragId, projectWorkspaceTabs],
+    [activeWorkspaceDragId, sidebarProjectTabs],
   );
 
   const handleThemeChange = useCallback(
@@ -1035,7 +1101,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     !isWebRemoteControlSidebar &&
     !showArchivedTasks &&
     taskOrganizeBy === "project" &&
-    projectWorkspaceTabs.length > 0;
+    sidebarProjectTabs.length > 0;
   const showToggleAllTaskGroups =
     showToggleAllWebRemoteTaskGroups ||
     canToggleAllProjectTaskGroups ||
@@ -1598,6 +1664,71 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
               style={workspaceScrollMaskStyle}
             >
               {!isWebRemoteControlSidebar ? workspaceTaskToolbar() : null}
+              {moniWorkspaceTab ? (
+                <div className="px-2" data-testid="moni-workspace-section">
+                  <WorkspaceSidebarItem
+                    tab={moniWorkspaceTab}
+                    isActiveWorkspace={moniWorkspaceTab.workspacePath === workspacePath}
+                    isExpanded={moniExpanded}
+                    activateTab={activateTab}
+                    closeTab={closeTab}
+                    toggleWorkspaceExpanded={() => setMoniExpanded((current) => !current)}
+                    onSelectTask={onSelectTask}
+                    onStartDraftInWorkspace={onStartDraftInWorkspace}
+                    taskItems={moniTaskGroup?.items ?? EMPTY_WORKSPACE_TASK_ITEMS}
+                    taskListLoading={
+                      moniWorkspaceKey
+                        ? (workspaceTaskLists.loadingByWorkspaceKey[moniWorkspaceKey] ?? false)
+                        : false
+                    }
+                    taskListHasMore={moniTaskGroup?.hasMore ?? false}
+                    taskListHasUnread={moniTaskGroup?.hasUnread ?? false}
+                    taskListLiveWorkflowCount={moniTaskGroup?.liveWorkflowCount ?? 0}
+                    mobileActiveTaskKey={mobileActiveTaskKey}
+                    isWebRemoteControl={isWebRemoteControlSidebar}
+                    onShowMoreTasks={() => {
+                      if (moniWorkspaceKey) handleShowMoreWorkspaceTasks(moniWorkspaceKey);
+                    }}
+                    reconnectingRemoteWorkspaceKeys={reconnectingRemoteWorkspaceKeys}
+                    remoteWorkspaceErrorByWorkspaceKey={remoteWorkspaceErrorByWorkspaceKey}
+                    reconnectingRemoteWorkspaceLogsByWorkspaceKey={
+                      reconnectingRemoteWorkspaceLogsByWorkspaceKey
+                    }
+                    onReconnectRemoteWorkspace={onReconnectRemoteWorkspace}
+                    onOpenFileTree={handleOpenWorkspaceFileTree}
+                    variant="moni"
+                    headerAction={
+                      canToggleMoniBall ? (
+                        <ControlHintTooltip
+                          title={moniBallVisible ? "隐藏 moni 悬浮球" : "显示 moni 悬浮球"}
+                        >
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            className="shrink-0 text-foreground-subtle hover:bg-surface-hover hover:text-foreground"
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              toggleMoniBall();
+                            }}
+                            aria-label={
+                              moniBallVisible ? "隐藏 moni 悬浮球" : "显示 moni 悬浮球"
+                            }
+                            data-testid="moni-ball-visibility-toggle"
+                          >
+                            {moniBallVisible ? (
+                              <Eye className="h-3.5 w-3.5" />
+                            ) : (
+                              <EyeOff className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                        </ControlHintTooltip>
+                      ) : null
+                    }
+                  />
+                </div>
+              ) : null}
               {shouldShowPinnedTasks ? (
                 // 归档切换主任务区时不应隐藏 pinned。
                 // pinned 是全局置顶区，归档态保持置顶区可见。
@@ -1772,7 +1903,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                                 </DropdownMenu>
                               }
                             >
-                              {projectWorkspaceTabs.length === 0 ? (
+                              {sidebarProjectTabs.length === 0 ? (
                                 <div className="px-3 py-2 text-ui-base text-foreground-subtle">
                                   {intl.formatMessage({
                                     id: "workspaceSidebar.noProjects",
@@ -1788,11 +1919,11 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                                   onDragCancel={handleWorkspaceDragCancel}
                                 >
                                   <SortableContext
-                                    items={projectWorkspaceTabs.map((tab) => tab.id)}
+                                    items={sidebarProjectTabs.map((tab) => tab.id)}
                                     strategy={workspaceVerticalListSortingStrategy}
                                   >
                                     <ul data-testid={TID_WORKSPACE_LIST} className="space-y-2 pb-4">
-                                      {projectWorkspaceTabs.map((tab) => {
+                                      {sidebarProjectTabs.map((tab) => {
                                         const workspaceKey = buildTaskWorkspaceKey(
                                           tab.workspacePath,
                                           tab.workspaceIdentity,
@@ -1905,7 +2036,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                               }
                             >
                               <WorkspaceTimelineTasksSection
-                                workspaceTabs={conversationWorkspaceTabs}
+                                workspaceTabs={sidebarConversationTabs}
                                 activeWorkspacePath={workspacePath}
                                 activeWorkspaceIdentity={workspaceIdentity}
                                 activeTaskId={activeTaskId}

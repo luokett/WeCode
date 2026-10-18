@@ -1,9 +1,9 @@
 /**
  * moni 桌面胶囊窗口：透明、无边框、始终置顶、不进任务栏。
  *
- * 形态与 app 会话里的任务列表胶囊一致：收起是**与面板同宽的一条胶囊**，
- * 点开后**只向下长高**（宽度不变），所以没有横向重排、没有胶囊位移。
- * 右缘可以拖动改长度（宽度跨启动记忆），胶囊上带 app 同款 W 水印。
+ * 收起态是一条较短的胶囊；点开后向两侧展开成面板宽度并向下长高。
+ * 右缘可以拖动改面板长度（宽度跨启动记忆），胶囊上带 app 同款 W 水印。
+ * 只保留悬浮/隐藏两种状态：隐藏时窗口直接 hide，不占桌面、不接点击。
  *
  * 拖拽/改宽都由主进程轮询系统光标驱动，不依赖渲染层 pointermove：
  * 窗口移动会让光标相对窗口的坐标变化，事件一旦断流窗口就追不上。
@@ -32,7 +32,9 @@ const COLLAPSED_HEIGHT = CAPSULE_TOP + CAPSULE_HEIGHT + 12; // 56
 const EXPANDED_HEIGHT = PANEL_TOP + PANEL_HEIGHT + 10; // 594
 const WINDOW_PAD = INSET * 2;
 const DEFAULT_CONTENT_WIDTH = 400;
-const MIN_CONTENT_WIDTH = 320;
+/** 收起态胶囊的内容宽度：比面板窄，悬浮时不占太长一条。 */
+const COLLAPSED_CONTENT_WIDTH = 264;
+const MIN_CONTENT_WIDTH = 300;
 const MAX_CONTENT_WIDTH = 560;
 const CHANNELS = {
   ready: "monitor-ball:ready",
@@ -45,31 +47,29 @@ const CHANNELS = {
   resizeStart: "monitor-ball:resize-start",
   resizeEnd: "monitor-ball:resize-end",
   expand: "monitor-ball:expand",
-  dock: "monitor-ball:dock",
-  getDock: "monitor-ball:get-dock",
+  getVisible: "monitor-ball:get-visible",
+  setVisible: "monitor-ball:set-visible",
 } as const;
 
-type DockMode = "desktop" | "app";
-
-function readDockMode(): DockMode {
+function readStoredVisible(): boolean {
   try {
     const raw = JSON.parse(
-      readFileSync(join(app.getPath("userData"), "monitor-ball-mode.json"), "utf8"),
-    ) as { mode?: unknown };
-    return raw.mode === "app" ? "app" : "desktop";
+      readFileSync(join(app.getPath("userData"), "monitor-ball-visible.json"), "utf8"),
+    ) as { visible?: unknown };
+    return raw.visible !== false;
   } catch {
-    return "desktop";
+    return true;
   }
 }
 
-function writeDockMode(mode: DockMode): void {
+function writeStoredVisible(visible: boolean): void {
   try {
     writeFileSync(
-      join(app.getPath("userData"), "monitor-ball-mode.json"),
-      JSON.stringify({ mode }),
+      join(app.getPath("userData"), "monitor-ball-visible.json"),
+      JSON.stringify({ visible }),
     );
   } catch {
-    // 模式记忆失败不影响使用。
+    // 记忆失败不影响使用。
   }
 }
 
@@ -122,10 +122,8 @@ export interface CreateMonitorBallWindowDeps {
   preloadPath: string;
   rendererDir: string;
   rendererDevUrl?: string | undefined;
-  /** 主窗口把动作转回来执行（投递/忽略/打开会话/切换自动/停靠） */
+  /** 主窗口把动作转回来执行（投递/忽略/打开会话/切换自动/显示隐藏） */
   forwardAction: (action: unknown) => void;
-  /** 停靠模式需要主窗口作为父窗口。 */
-  getPrimaryWindow?: () => BrowserWindow | null;
   isPackaged: boolean;
   workArea: Rectangle;
 }
@@ -135,12 +133,13 @@ export function createMonitorBallWindow(
 ): MonitorBallWindowHandle {
   ensureMoniWorkspace();
   const stored = readStoredPosition();
-  const contentWidth = Math.min(
+  let panelContentWidth = Math.min(
     Math.max(MIN_CONTENT_WIDTH, stored?.width ?? DEFAULT_CONTENT_WIDTH),
     MAX_CONTENT_WIDTH,
   );
-  const windowWidth = contentWidth + WINDOW_PAD;
-  const defaultX = Math.round(deps.workArea.x + (deps.workArea.width - windowWidth) / 2);
+  const collapsedWindowWidth = COLLAPSED_CONTENT_WIDTH + WINDOW_PAD;
+  const initialWindowWidth = collapsedWindowWidth;
+  const defaultX = Math.round(deps.workArea.x + (deps.workArea.width - initialWindowWidth) / 2);
   const defaultY = deps.workArea.y + 4;
 
   /** 把窗口夹到落点所在显示器的工作区，避免拖出屏幕后抓不回来。 */
@@ -156,13 +155,13 @@ export function createMonitorBallWindow(
   };
 
   const initial = stored
-    ? clampToWorkArea(stored.x, stored.y, windowWidth, COLLAPSED_HEIGHT)
+    ? clampToWorkArea(stored.x, stored.y, initialWindowWidth, COLLAPSED_HEIGHT)
     : { x: defaultX, y: defaultY };
 
   const win = new deps.BrowserWindow({
     x: initial.x,
     y: initial.y,
-    width: windowWidth,
+    width: initialWindowWidth,
     height: COLLAPSED_HEIGHT,
     frame: false,
     transparent: true,
@@ -196,104 +195,11 @@ export function createMonitorBallWindow(
     void win.loadFile(`${deps.rendererDir}/monitor-ball.html`);
   }
 
-  // ── 停靠：作为主窗口的子窗口钉在应用顶部；切回悬浮恢复桌面置顶 ──
-  let dockMode = readDockMode();
-  let dockParent: BrowserWindow | null = null;
-  /** 停靠前的桌面位置：切回悬浮时回到这里。 */
-  let desktopPosition: { x: number; y: number } | null = null;
-
-  /** 父窗口最小化后 Windows 可能把子窗口改成异常宽度；超出允许范围就回退到已保存宽度。 */
-  const safeWindowWidth = (width: number): number => {
-    if (width >= MIN_CONTENT_WIDTH + WINDOW_PAD && width <= MAX_CONTENT_WIDTH + WINDOW_PAD) {
-      return width;
-    }
-    const stored = readStoredPosition();
-    return stored ? stored.width + WINDOW_PAD : DEFAULT_CONTENT_WIDTH + WINDOW_PAD;
-  };
-
-  const positionDocked = (): void => {
-    const parent = dockParent;
-    if (!parent || parent.isDestroyed() || win.isDestroyed()) return;
-    if (parent.isMinimized() || !parent.isVisible()) {
-      if (win.isVisible()) win.hide();
-      return;
-    }
-    const bounds = parent.getBounds();
-    const current = win.getBounds();
-    win.setBounds({
-      x: bounds.x + 16,
-      y: bounds.y + 44,
-      width: safeWindowWidth(current.width),
-      height: current.height,
-    });
-    if (!win.isVisible()) win.showInactive();
-  };
-
-  const onParentMinimize = (): void => {
-    if (!win.isDestroyed()) win.hide();
-  };
-
-  const detachDock = (): void => {
-    if (!dockParent) return;
-    dockParent.removeListener("move", positionDocked);
-    dockParent.removeListener("resize", positionDocked);
-    dockParent.removeListener("minimize", onParentMinimize);
-    dockParent.removeListener("restore", positionDocked);
-    dockParent = null;
-  };
-
-  const applyDockMode = (): void => {
-    if (dockMode === "app") {
-      const parent = deps.getPrimaryWindow?.() ?? null;
-      if (!parent || parent.isDestroyed()) return;
-      detachDock();
-      if (!desktopPosition) {
-        const bounds = win.getBounds();
-        desktopPosition = { x: bounds.x, y: bounds.y };
-        writeStoredPosition({ x: bounds.x, y: bounds.y, width: bounds.width - WINDOW_PAD });
-      }
-      dockParent = parent;
-      win.setParentWindow(parent);
-      win.setAlwaysOnTop(false);
-      win.setVisibleOnAllWorkspaces(false);
-      parent.on("move", positionDocked);
-      parent.on("resize", positionDocked);
-      parent.on("minimize", onParentMinimize);
-      parent.on("restore", positionDocked);
-      positionDocked();
-      return;
-    }
-    detachDock();
-    win.setParentWindow(null);
-    win.setAlwaysOnTop(true, "screen-saver");
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    // 回到停靠前的桌面位置；进程启动就是停靠态时用上次保存的位置。
-    if (!win.isDestroyed()) {
-      const bounds = win.getBounds();
-      const width = safeWindowWidth(bounds.width);
-      const target =
-        desktopPosition ??
-        (() => {
-          const saved = readStoredPosition();
-          return saved ? { x: saved.x, y: saved.y } : null;
-        })();
-      if (target) {
-        const pos = clampToWorkArea(target.x, target.y, width, bounds.height);
-        win.setBounds({ x: pos.x, y: pos.y, width, height: bounds.height });
-      }
-      desktopPosition = null;
-      if (!win.isVisible()) win.showInactive();
-    }
-  };
-
+  let visible = readStoredVisible();
   win.once("ready-to-show", () => {
-    if (dockMode === "app") {
-      applyDockMode();
-      return;
-    }
-    win.showInactive();
     win.setAlwaysOnTop(true, "screen-saver");
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    if (visible) win.showInactive();
   });
 
   let expanded = false;
@@ -321,7 +227,18 @@ export function createMonitorBallWindow(
   const persistPosition = (): void => {
     if (win.isDestroyed()) return;
     const bounds = win.getBounds();
-    writeStoredPosition({ x: bounds.x, y: bounds.y, width: bounds.width - WINDOW_PAD });
+    // 收起态也要记住面板宽度，不能被 264px 的胶囊宽度覆盖。
+    if (expanded) {
+      panelContentWidth = Math.min(
+        Math.max(MIN_CONTENT_WIDTH, bounds.width - WINDOW_PAD),
+        MAX_CONTENT_WIDTH,
+      );
+    }
+    // 统一存收起态的左边缘：下次启动胶囊出现在同一位置，展开时再以它为居中基准。
+    const collapsedX = expanded
+      ? Math.round(bounds.x + (bounds.width - collapsedWindowWidth) / 2)
+      : bounds.x;
+    writeStoredPosition({ x: collapsedX, y: bounds.y, width: panelContentWidth });
   };
 
   const stopDrag = (): void => {
@@ -416,7 +333,7 @@ export function createMonitorBallWindow(
     }
   };
 
-  // ── 展开：只改高度，宽度/横坐标不动 ─────────────────────────────
+  // ── 展开：向两侧展开到面板宽度并向下长高；收起回到短胶囊 ─────────
   const setExpanded = (next: boolean): void => {
     if (win.isDestroyed() || expanded === next) return;
     const bounds = win.getBounds();
@@ -428,15 +345,34 @@ export function createMonitorBallWindow(
     }
     expanded = next;
     const height = expanded ? EXPANDED_HEIGHT : COLLAPSED_HEIGHT;
+    const width = expanded
+      ? panelContentWidth + WINDOW_PAD
+      : COLLAPSED_CONTENT_WIDTH + WINDOW_PAD;
+    const centerX = bounds.x + bounds.width / 2;
     const targetY =
       !expanded && !draggedWhileExpanded && expandAnchorY !== null ? expandAnchorY : bounds.y;
-    const pos = clampToWorkArea(bounds.x, targetY, bounds.width, height);
-    win.setBounds({ x: pos.x, y: pos.y, width: bounds.width, height });
+    const pos = clampToWorkArea(Math.round(centerX - width / 2), targetY, width, height);
+    win.setBounds({ x: pos.x, y: pos.y, width, height });
     if (!expanded) {
       win.setFocusable(false);
       expandAnchorY = null;
       draggedWhileExpanded = false;
     }
+  };
+
+  /** 悬浮/隐藏：隐藏时直接 hide，桌面和其他窗口都点不到。 */
+  const setVisible = (next: boolean): void => {
+    visible = next;
+    writeStoredVisible(next);
+    if (win.isDestroyed()) return;
+    if (next) {
+      win.setAlwaysOnTop(true, "screen-saver");
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      if (!win.isVisible()) win.showInactive();
+      return;
+    }
+    // 保留展开状态：再次显示时回到隐藏前的形态，渲染层不会和窗口尺寸脱节。
+    win.hide();
   };
 
   ipcMain.on(CHANNELS.ready, () => {
@@ -509,18 +445,14 @@ export function createMonitorBallWindow(
     if (resized) persistPosition();
   });
 
-  ipcMain.handle(CHANNELS.getDock, () => dockMode);
-  ipcMain.on(CHANNELS.dock, (_event, mode: unknown) => {
-    const next: DockMode = mode === "app" ? "app" : "desktop";
-    if (next === dockMode) return;
-    dockMode = next;
-    writeDockMode(next);
-    applyDockMode();
+  ipcMain.removeHandler(CHANNELS.getVisible);
+  ipcMain.handle(CHANNELS.getVisible, () => visible);
+  ipcMain.on(CHANNELS.setVisible, (_event, value: unknown) => {
+    if (typeof value === "boolean") setVisible(value);
   });
 
   ipcMain.on(CHANNELS.expand, (_event, value: unknown) => setExpanded(value === true));
   win.once("closed", () => {
-    detachDock();
     stopDrag();
     stopResize();
   });

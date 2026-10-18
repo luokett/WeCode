@@ -12,6 +12,10 @@ export function createDesktopPlatform(options: {
     pluginSandbox: createDesktopPluginSandboxPlatform(),
     createLocalMediaPreviewUrl: buildLocalMediaPreviewUrl,
     isLocalDevelopmentRuntime: options.isLocalDevelopmentRuntime,
+    getMonitorBallVisible: () =>
+      window.zcode.getMonitorBallVisible?.() ?? Promise.resolve(false),
+    setMonitorBallVisible: (visible) =>
+      window.zcode.setMonitorBallVisible?.(visible) ?? Promise.resolve(),
     selectDirectory: () => window.zcode.selectDirectory(),
     selectFile: () => window.zcode.selectFile(),
     selectFiles: () => window.zcode.selectFiles?.() ?? Promise.resolve([]),
