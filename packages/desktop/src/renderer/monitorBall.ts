@@ -43,6 +43,7 @@ interface DispatchPlanView {
 interface OrchestrationModuleView {
   id: string;
   title: string;
+  sessionId?: string;
   status: "queued" | "running" | "review" | "done" | "blocked";
   attempts: number;
   lastReport?: string;
@@ -270,7 +271,7 @@ function renderDispatch(): void {
         <label>并发
           <select id="dispatchConcurrency">
             ${[1, 2, 3, 4]
-              .map((value) => `<option value="${value}"${value === 4 ? " selected" : ""}>${value}</option>`)
+              .map((value) => `<option value="${value}"${value === plan.concurrency ? " selected" : ""}>${value}</option>`)
               .join("")}
           </select>
         </label>
@@ -305,7 +306,7 @@ function renderOrchestration(): void {
       ${orch.modules
         .map(
           (module) => `
-        <div class="orch-row">
+        <div class="orch-row" data-session="${encodeURIComponent(module.sessionId ?? "")}" ${module.sessionId ? 'role="button" tabindex="0"' : ""}>
           <span class="orch-dot ${module.status}"></span>
           <span class="orch-name">${escapeHtml(module.title)}</span>
           <span class="orch-meta">${labels[module.status]}${module.attempts > 0 ? ` · ${module.attempts} 次` : ""}</span>
@@ -456,6 +457,11 @@ document.getElementById("body")!.addEventListener("click", (event) => {
     const holder = button.closest("[data-session]") as HTMLElement | null;
     const sessionId = holder?.dataset.session ? decodeURIComponent(holder.dataset.session) : undefined;
     api?.action({ type: button.dataset.act, sessionId });
+    return;
+  }
+  const orchRow = target.closest(".orch-row") as HTMLElement | null;
+  if (orchRow?.dataset.session) {
+    api?.action({ type: "open-session", sessionId: decodeURIComponent(orchRow.dataset.session) });
     return;
   }
   const row = target.closest(".row-session") as HTMLElement | null;

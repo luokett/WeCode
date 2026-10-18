@@ -834,6 +834,10 @@ export function MonitorBall({
         void askXiaow(action.text.trim());
         return;
       }
+      if (action.type === "open-session" && typeof action.sessionId === "string") {
+        onOpenSession?.(action.sessionId);
+        return;
+      }
       if (action.type === "dispatch-confirm") {
         void orchestration.confirmDispatch({
           mode: action.mode === "auto" ? "auto" : "build",
