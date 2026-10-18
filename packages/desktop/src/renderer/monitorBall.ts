@@ -104,7 +104,6 @@ declare global {
       resizeEnd(): void;
       setExpanded(expanded: boolean): void;
       getExpanded(): Promise<boolean>;
-      onForceCollapse(callback: () => void): () => void;
       hide(): Promise<void>;
     };
   }
@@ -128,6 +127,8 @@ let state: MonitorStateView = {
   log: [],
 };
 let expanded = false;
+/** 用户最近一次展开/收起意图；用于丢弃迟到的显隐同步结果。 */
+let stateIntentVersion = 0;
 let dragging = false;
 let moved = false;
 let startScreenX = 0;
@@ -449,6 +450,7 @@ function escapeHtml(value: string): string {
 }
 
 function setExpanded(next: boolean): void {
+  stateIntentVersion += 1;
   expanded = next;
   shell.classList.toggle("open", expanded);
   panel.classList.toggle("open", expanded);
@@ -542,10 +544,8 @@ askSend.addEventListener("click", (event) => {
   submitAsk();
 });
 
-// 点桌面/其他窗口时自动收起（展开时窗口才可聚焦，收起态不会误触发）。
-window.addEventListener("blur", () => {
-  if (expanded) setExpanded(false);
-});
+// 不按窗口失焦自动收起：悬浮窗是非激活窗口，焦点抖动会立刻把刚展开的面板收回去。
+// 收起只由胶囊点击、×/隐藏按钮或 Esc 触发。
 window.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && expanded) setExpanded(false);
 });
@@ -583,7 +583,13 @@ ball.addEventListener("pointerup", (event) => {
   shell.classList.remove("dragging");
   ball.releasePointerCapture?.(event.pointerId);
   api?.dragEnd();
-  if (!moved) setExpanded(!expanded);
+  if (!moved) {
+    // 以主进程的展开状态为准切换，避免渲染层重载后本地状态过期导致点了没反应。
+    void api
+      ?.getExpanded()
+      .then((actual) => setExpanded(actual !== true))
+      .catch(() => setExpanded(!expanded));
+  }
 });
 ball.addEventListener("pointercancel", () => {
   dragging = false;
@@ -610,21 +616,28 @@ const endResize = (event?: PointerEvent): void => {
 resizeHandle.addEventListener("pointerup", (event) => endResize(event));
 resizeHandle.addEventListener("pointercancel", () => endResize());
 
-api?.onForceCollapse(() => setExpanded(false));
 api?.onState((next) => {
   state = next;
   render();
 });
+function syncExpandedFromMain(): void {
+  const version = stateIntentVersion;
+  void api
+    ?.getExpanded()
+    .then((actual) => {
+      if (typeof actual !== "boolean" || version !== stateIntentVersion) return;
+      expanded = actual;
+      shell.classList.toggle("open", actual);
+      panel.classList.toggle("open", actual);
+      panel.setAttribute("aria-hidden", String(!actual));
+    })
+    .catch(() => undefined);
+}
+
 render();
-// 渲染层重载后与主进程的展开状态对齐，避免出现“点不动”的窗口/面板错位。
-void api
-  ?.getExpanded()
-  .then((value) => {
-    if (value !== true) return;
-    expanded = true;
-    shell.classList.add("open");
-    panel.classList.add("open");
-    panel.setAttribute("aria-hidden", "false");
-  })
-  .catch(() => undefined);
+// 渲染层重载后与主进程对齐；每次重新显示也同步一次，确保回到短胶囊且点击可用。
+syncExpandedFromMain();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) syncExpandedFromMain();
+});
 api?.ready();

@@ -275,11 +275,6 @@ contextBridge.exposeInMainWorld("monitorBall", {
   resizeEnd: () => ipcRenderer.send("monitor-ball:resize-end"),
   setExpanded: (expanded: boolean) => ipcRenderer.send("monitor-ball:expand", expanded),
   getExpanded: () => ipcRenderer.invoke("monitor-ball:get-expanded") as Promise<boolean>,
-  onForceCollapse: (callback: () => void) => {
-    const handler = () => callback();
-    ipcRenderer.on("monitor-ball:force-collapse", handler);
-    return () => ipcRenderer.removeListener("monitor-ball:force-collapse", handler);
-  },
   hide: () => ipcRenderer.invoke("monitor-ball:set-visible", false),
   pushState: (state: unknown) => ipcRenderer.send("monitor-ball:push-state", state),
   onAction: (callback: (action: unknown) => void) => {

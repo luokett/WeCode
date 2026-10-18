@@ -49,7 +49,6 @@ const CHANNELS = {
   expand: "monitor-ball:expand",
   getVisible: "monitor-ball:get-visible",
   setVisible: "monitor-ball:set-visible",
-  forceCollapse: "monitor-ball:force-collapse",
 } as const;
 
 function readStoredVisible(): boolean {
@@ -57,9 +56,10 @@ function readStoredVisible(): boolean {
     const raw = JSON.parse(
       readFileSync(join(app.getPath("userData"), "monitor-ball-visible.json"), "utf8"),
     ) as { visible?: unknown };
-    return raw.visible !== false;
+    // 默认关闭：只有用户明确打开过才显示悬浮球。
+    return raw.visible === true;
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -441,13 +441,29 @@ export function createMonitorBallWindow(
     }
     if (win.isDestroyed()) return;
     if (next) {
+      // 重新显示统一回到短胶囊：隐藏前的展开态不带回来，避免显示后状态错位。
+      if (expanded) {
+        stopWidthAnimation();
+        stopHeightShrink();
+        expanded = false;
+        const bounds = win.getBounds();
+        const width = COLLAPSED_CONTENT_WIDTH + WINDOW_PAD;
+        const pos = clampToWorkArea(
+          Math.round(bounds.x + (bounds.width - width) / 2),
+          bounds.y,
+          width,
+          COLLAPSED_HEIGHT,
+        );
+        win.setBounds({ x: pos.x, y: pos.y, width, height: COLLAPSED_HEIGHT });
+        win.setFocusable(false);
+        expandAnchorY = null;
+        draggedWhileExpanded = false;
+      }
       win.setAlwaysOnTop(true, "screen-saver");
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       if (!win.isVisible()) win.showInactive();
       return;
     }
-    // 隐藏前让渲染层收拢面板；再次显示时回到短胶囊。
-    win.webContents.send(CHANNELS.forceCollapse);
     win.hide();
   };
 
