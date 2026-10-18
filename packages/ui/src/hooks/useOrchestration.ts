@@ -314,16 +314,29 @@ export function useOrchestration(params: {
 
   // ── 巡检：启动排队模块、检查完成/失败、按需督促 ─────────────────
   const getModuleSnapshot = useCallback(
-    async (taskId: string, targetWorkspacePath: string) => {
-      try {
-        return await zcodeTaskService.getTaskSnapshot({
+    async (taskId: string, targetWorkspacePath: string, targetWorkspaceIdentity?: string) => {
+      const read = () =>
+        zcodeTaskService.getTaskSnapshot({
           taskId,
           workspacePath: targetWorkspacePath,
+          ...(targetWorkspaceIdentity ? { workspaceIdentity: targetWorkspaceIdentity } : {}),
           messageLimit: 20,
           byteBudget: 120_000,
         });
+      try {
+        return await read();
       } catch {
-        return null;
+        // 应用重启后 workspace agent 可能是停的：先恢复会话，再读快照。
+        try {
+          await zcodeTaskService.resumeTask({
+            taskId,
+            workspacePath: targetWorkspacePath,
+            ...(targetWorkspaceIdentity ? { workspaceIdentity: targetWorkspaceIdentity } : {}),
+          });
+          return await read();
+        } catch {
+          return null;
+        }
       }
     },
     [zcodeTaskService],
@@ -343,7 +356,11 @@ export function useOrchestration(params: {
     let changed = false;
     for (const module of next.modules) {
       if ((module.status !== "running" && module.status !== "review") || !module.sessionId) continue;
-      const snapshot = await getModuleSnapshot(module.sessionId, next.workspacePath);
+      const snapshot = await getModuleSnapshot(
+        module.sessionId,
+        next.workspacePath,
+        next.workspaceIdentity,
+      );
       if (!snapshot) continue;
       const pending =
         (snapshot.runtime?.pendingPermissions?.length ?? 0) > 0 ||
