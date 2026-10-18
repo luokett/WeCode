@@ -151,8 +151,8 @@ async function readSnapshot(
       : {}),
   });
   if (!resolved) return null;
-  try {
-    return await resolved.taskService.getTaskSnapshot({
+  const read = () =>
+    resolved.taskService.getTaskSnapshot({
       taskId: row.address.taskId,
       workspacePath: row.address.workspacePath,
       ...(row.address.workspaceIdentity
@@ -161,8 +161,22 @@ async function readSnapshot(
       messageLimit: 20,
       byteBudget: 120_000,
     });
+  try {
+    return await read();
   } catch {
-    return null;
+    // host 重启后会话可能未加载：恢复一次再读快照。
+    try {
+      await resolved.taskService.resumeTask({
+        taskId: row.address.taskId,
+        workspacePath: row.address.workspacePath,
+        ...(row.address.workspaceIdentity
+          ? { workspaceIdentity: row.address.workspaceIdentity }
+          : {}),
+      });
+      return await read();
+    } catch {
+      return null;
+    }
   }
 }
 
@@ -172,19 +186,42 @@ async function sendMessage(
   content: string,
   label: string,
 ): Promise<void> {
-  await runtime.service.mutateTask({
-    address: {
+  const address = {
+    taskId: row.address.taskId,
+    workspacePath: row.address.workspacePath,
+    ...(row.address.workspaceIdentity
+      ? { workspaceIdentity: row.address.workspaceIdentity }
+      : {}),
+    ...(row.address.remoteSessionId
+      ? { remoteSessionId: row.address.remoteSessionId }
+      : {}),
+  };
+  const send = () =>
+    runtime.service.mutateTask({
+      address,
+      mutation: { kind: "send-prompt", content, clientLabel: label },
+    });
+  try {
+    await send();
+  } catch (error) {
+    // 旧会话在 host 重启后可能未加载：恢复会话再重试一次。
+    if (!/sessionNotFound/i.test(String(error))) throw error;
+    const resolved = runtime.resolveTaskService({
+      workspacePath: row.address.workspacePath,
+      ...(row.address.workspaceIdentity
+        ? { workspaceIdentity: row.address.workspaceIdentity }
+        : {}),
+    });
+    if (!resolved) throw error;
+    await resolved.taskService.resumeTask({
       taskId: row.address.taskId,
       workspacePath: row.address.workspacePath,
       ...(row.address.workspaceIdentity
         ? { workspaceIdentity: row.address.workspaceIdentity }
         : {}),
-      ...(row.address.remoteSessionId
-        ? { remoteSessionId: row.address.remoteSessionId }
-        : {}),
-    },
-    mutation: { kind: "send-prompt", content, clientLabel: label },
-  });
+    });
+    await send();
+  }
 }
 
 /**
