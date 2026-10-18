@@ -333,7 +333,52 @@ export function createMonitorBallWindow(
     }
   };
 
-  // ── 展开：向两侧展开到面板宽度并向下长高；收起回到短胶囊 ─────────
+  // ── 展开/收起：宽度用 160ms 缓动跟面板动画同步，避免长度瞬间跳变 ──
+  let widthAnimationTimer: NodeJS.Timeout | null = null;
+  const stopWidthAnimation = (): void => {
+    if (widthAnimationTimer) {
+      clearInterval(widthAnimationTimer);
+      widthAnimationTimer = null;
+    }
+  };
+  const animateWidth = (
+    targetX: number,
+    targetY: number,
+    targetWidth: number,
+    height: number,
+  ): void => {
+    stopWidthAnimation();
+    const start = win.getBounds();
+    const startAt = Date.now();
+    const duration = 160;
+    const tick = (): void => {
+      if (win.isDestroyed()) {
+        stopWidthAnimation();
+        return;
+      }
+      const t = Math.min(1, (Date.now() - startAt) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      win.setBounds({
+        x: Math.round(start.x + (targetX - start.x) * eased),
+        y: targetY,
+        width: Math.round(start.width + (targetWidth - start.width) * eased),
+        height,
+      });
+      if (t >= 1) stopWidthAnimation();
+    };
+    tick();
+    widthAnimationTimer = setInterval(tick, 8);
+    widthAnimationTimer.unref?.();
+  };
+
+  let heightShrinkTimer: NodeJS.Timeout | null = null;
+  const stopHeightShrink = (): void => {
+    if (heightShrinkTimer) {
+      clearTimeout(heightShrinkTimer);
+      heightShrinkTimer = null;
+    }
+  };
+
   const setExpanded = (next: boolean): void => {
     if (win.isDestroyed() || expanded === next) return;
     const bounds = win.getBounds();
@@ -344,16 +389,37 @@ export function createMonitorBallWindow(
       win.setFocusable(true);
     }
     expanded = next;
-    const height = expanded ? EXPANDED_HEIGHT : COLLAPSED_HEIGHT;
     const width = expanded
       ? panelContentWidth + WINDOW_PAD
       : COLLAPSED_CONTENT_WIDTH + WINDOW_PAD;
     const centerX = bounds.x + bounds.width / 2;
     const targetY =
       !expanded && !draggedWhileExpanded && expandAnchorY !== null ? expandAnchorY : bounds.y;
-    const pos = clampToWorkArea(Math.round(centerX - width / 2), targetY, width, height);
-    win.setBounds({ x: pos.x, y: pos.y, width, height });
-    if (!expanded) {
+    const pos = clampToWorkArea(
+      Math.round(centerX - width / 2),
+      targetY,
+      width,
+      expanded ? EXPANDED_HEIGHT : COLLAPSED_HEIGHT,
+    );
+    if (expanded) {
+      stopHeightShrink();
+      animateWidth(pos.x, pos.y, width, EXPANDED_HEIGHT);
+    } else {
+      // 宽度和面板收拢同时开始；高度等面板收拢完再缩，避免把内容裁掉。
+      animateWidth(pos.x, pos.y, width, Math.max(bounds.height, COLLAPSED_HEIGHT));
+      stopHeightShrink();
+      heightShrinkTimer = setTimeout(() => {
+        heightShrinkTimer = null;
+        if (win.isDestroyed() || expanded) return;
+        const current = win.getBounds();
+        win.setBounds({
+          x: current.x,
+          y: pos.y,
+          width: current.width,
+          height: COLLAPSED_HEIGHT,
+        });
+      }, 190);
+      heightShrinkTimer.unref?.();
       win.setFocusable(false);
       expandAnchorY = null;
       draggedWhileExpanded = false;
@@ -447,12 +513,15 @@ export function createMonitorBallWindow(
 
   ipcMain.removeHandler(CHANNELS.getVisible);
   ipcMain.handle(CHANNELS.getVisible, () => visible);
-  ipcMain.on(CHANNELS.setVisible, (_event, value: unknown) => {
+  ipcMain.removeHandler(CHANNELS.setVisible);
+  ipcMain.handle(CHANNELS.setVisible, (_event, value: unknown) => {
     if (typeof value === "boolean") setVisible(value);
   });
 
   ipcMain.on(CHANNELS.expand, (_event, value: unknown) => setExpanded(value === true));
   win.once("closed", () => {
+    stopWidthAnimation();
+    stopHeightShrink();
     stopDrag();
     stopResize();
   });

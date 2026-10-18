@@ -437,26 +437,13 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
 
-let collapseTimer = 0;
 function setExpanded(next: boolean): void {
   expanded = next;
   shell.classList.toggle("open", expanded);
   panel.classList.toggle("open", expanded);
   panel.setAttribute("aria-hidden", String(!expanded));
-  if (next) {
-    if (collapseTimer) {
-      window.clearTimeout(collapseTimer);
-      collapseTimer = 0;
-    }
-    api?.setExpanded(true);
-    return;
-  }
-  // 先播收拢动画，再让主进程缩窗口；期间重新展开则取消缩窗。
-  if (collapseTimer) window.clearTimeout(collapseTimer);
-  collapseTimer = window.setTimeout(() => {
-    collapseTimer = 0;
-    if (!expanded) api?.setExpanded(false);
-  }, 190);
+  // 宽度立即开始缓动；高度收起由主进程等面板收拢后再缩，避免裁切。
+  api?.setExpanded(expanded);
 }
 
 document.getElementById("body")!.addEventListener("click", (event) => {
