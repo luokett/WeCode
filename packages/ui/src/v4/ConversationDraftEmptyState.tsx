@@ -240,55 +240,49 @@ export function ConversationDraftEmptyState({
   );
 }
 
-const EMPTY_STATE_W_MASK_STYLE = {
-  WebkitMaskImage: "linear-gradient(to bottom, black 0%, transparent 70%, transparent 100%)",
-  maskImage: "linear-gradient(to bottom, black 0%, transparent 70%, transparent 100%)",
-  WebkitMaskRepeat: "no-repeat",
-  maskRepeat: "no-repeat",
-  WebkitMaskSize: "100% 100%",
-  maskSize: "100% 100%",
-} as const;
+/** 主体轮廓：统一灰度，不做过多的内部渐变，保证一眼能看出是 W。 */
+const PIXEL_EMPTY_W_BODY = [
+  [0, 1, 3, 4],
+  [9, 1, 3, 4],
+  [0, 5, 4, 1],
+  [8, 5, 4, 1],
+  [0, 6, 5, 1],
+  [7, 6, 5, 1],
+  [0, 7, 12, 1],
+  [0, 8, 3, 1],
+  [4, 8, 4, 1],
+  [9, 8, 3, 1],
+  [0, 9, 3, 1],
+  [5, 9, 2, 1],
+  [9, 9, 3, 1],
+] as const;
 
-/** 12×12 马赛克 W：大块腿逐级溶解成 1px 颗粒，深浅用透明度分级。 */
-const PIXEL_EMPTY_W_BLOCKS = [
-  // 左腿：3×3 → 2×2 → 1×1
-  [0, 1, 3, 3, 0.28],
-  [1, 4, 2, 2, 0.22],
-  [1, 6, 2, 2, 0.16],
-  [1, 8, 1, 1, 0.12],
-  [2, 9, 1, 1, 0.09],
-  // 右腿
-  [9, 1, 3, 3, 0.26],
-  [9, 4, 2, 2, 0.2],
-  [9, 6, 2, 2, 0.15],
-  [10, 8, 1, 1, 0.11],
-  [9, 9, 1, 1, 0.08],
-  // 中间 V：1px 小方块
-  [3, 7, 1, 1, 0.16],
-  [4, 8, 1, 1, 0.14],
-  [5, 9, 1, 1, 0.12],
-  [4, 9, 1, 1, 0.1],
-  [5, 10, 1, 1, 0.08],
-  [6, 9, 1, 1, 0.12],
-  [7, 9, 1, 1, 0.1],
-  [7, 8, 1, 1, 0.14],
-  [8, 7, 1, 1, 0.16],
-  // 散落颗粒
+/** 只在轮廓边缘散落 1px / 2px 颗粒，制造像素剥落感。 */
+const PIXEL_EMPTY_W_EDGE = [
+  [1, 0, 1, 1, 0.1],
+  [10, 0, 1, 1, 0.09],
+  [3, 0, 2, 1, 0.06],
+  [7, 0, 2, 1, 0.05],
+  [3, 4, 1, 1, 0.13],
+  [4, 5, 1, 1, 0.11],
+  [7, 5, 1, 1, 0.11],
+  [8, 4, 1, 1, 0.13],
+  [3, 9, 1, 1, 0.14],
+  [4, 10, 1, 1, 0.1],
+  [8, 9, 1, 1, 0.14],
+  [7, 10, 1, 1, 0.1],
   [0, 0, 1, 1, 0.08],
-  [3, 0, 1, 1, 0.06],
-  [6, 1, 1, 1, 0.05],
-  [8, 0, 1, 1, 0.07],
-  [11, 2, 1, 1, 0.07],
-  [0, 3, 1, 2, 0.06],
+  [11, 1, 1, 1, 0.08],
+  [2, 10, 1, 1, 0.08],
+  [5, 10, 1, 1, 0.07],
+  [6, 10, 1, 1, 0.07],
+  [9, 10, 1, 1, 0.08],
   [0, 10, 1, 1, 0.06],
-  [2, 11, 1, 1, 0.05],
-  [5, 11, 1, 1, 0.04],
-  [8, 11, 1, 1, 0.05],
-  [11, 4, 1, 2, 0.06],
   [11, 10, 1, 1, 0.06],
-  [5, 4, 1, 1, 0.05],
-  [6, 5, 1, 1, 0.05],
-  [9, 11, 1, 1, 0.05],
+  [1, 11, 1, 1, 0.05],
+  [4, 11, 1, 1, 0.04],
+  [7, 11, 1, 1, 0.04],
+  [10, 11, 1, 1, 0.05],
 ] as const;
 
 function PixelEmptyStateW({ className }: { className?: string }) {
@@ -296,23 +290,29 @@ function PixelEmptyStateW({ className }: { className?: string }) {
     <svg
       viewBox="0 0 12 12"
       className={cn(className, "text-foreground")}
-      style={EMPTY_STATE_W_MASK_STYLE}
       shapeRendering="crispEdges"
       fill="currentColor"
       aria-hidden="true"
       focusable="false"
       data-v4-draft-logo="pixel"
     >
-      {PIXEL_EMPTY_W_BLOCKS.map(([x, y, width, height, opacity], index) => (
-        <rect
-          key={index}
-          x={x}
-          y={y}
-          width={width}
-          height={height}
-          fillOpacity={opacity}
-        />
-      ))}
+      <g fillOpacity={0.22}>
+        {PIXEL_EMPTY_W_BODY.map(([x, y, width, height], index) => (
+          <rect key={`body-${index}`} x={x} y={y} width={width} height={height} />
+        ))}
+      </g>
+      <g>
+        {PIXEL_EMPTY_W_EDGE.map(([x, y, width, height, opacity], index) => (
+          <rect
+            key={`edge-${index}`}
+            x={x}
+            y={y}
+            width={width}
+            height={height}
+            fillOpacity={opacity}
+          />
+        ))}
+      </g>
     </svg>
   );
 }

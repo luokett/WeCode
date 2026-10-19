@@ -247,32 +247,31 @@ html.wecode-pixel [role="dialog"] {
   box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.5);
 }
 
-/* 侧栏会话行：moni 卡片同款微立体方块 + 行间留白。 */
+/* 侧栏会话行：默认安静，hover/选中才长出微立体。 */
 html.wecode-pixel #sidebar [data-testid="task-list"] ul[class*="space-y"] {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 html.wecode-pixel #sidebar [data-testid="task-list"] ul[class*="space-y"] > li {
   margin-top: 0 !important;
 }
 html.wecode-pixel #sidebar [data-testid^="task-item"] {
   padding-right: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid transparent;
   border-radius: 3px;
-  background: var(--color-card);
-  box-shadow:
-    inset 1px 1px 0 rgba(255, 255, 255, 0.045),
-    2px 2px 0 rgba(0, 0, 0, 0.35);
+  background: rgba(255, 255, 255, 0.018);
+  box-shadow: none;
 }
 html.wecode-pixel #sidebar [data-testid^="task-item"]:hover {
-  border-color: var(--color-border-hover);
-  background: var(--color-card-selected);
+  border-color: var(--color-border);
+  background: var(--color-card);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.04);
 }
 html.wecode-pixel #sidebar [data-testid^="task-item"].bg-selected {
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.16);
   background: var(--color-card-selected) !important;
   box-shadow:
-    inset 1px 1px 0 rgba(255, 255, 255, 0.07),
-    2px 2px 0 rgba(0, 0, 0, 0.45);
+    inset 1px 1px 0 rgba(255, 255, 255, 0.05),
+    2px 2px 0 rgba(0, 0, 0, 0.32);
 }
