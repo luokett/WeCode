@@ -431,6 +431,8 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   );
 
   const handleRemoveWorkspace = useCallback(async () => {
+    // moni 是固定入口，不能从侧栏移除。
+    if (variant === "moni") return;
     const workspaceKey = tab.workspaceIdentity?.trim() || tab.workspacePath;
     logger.debug("[WorkspaceSidebarItem] 移除 workspace", {
       isExpanded,
@@ -1028,22 +1030,24 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                             onOpenMcpSync={() => setRemoteMcpSyncOpen(true)}
                             onOpenPluginSync={() => setRemotePluginSyncOpen(true)}
                           />
-                          <DropdownMenuItem
-                            data-testid={testId(TID_WORKSPACE_CLOSE, tab.workspacePath)}
-                            onMouseDown={(event) => {
-                              event.preventDefault();
-                              event.stopPropagation();
-                            }}
-                            onSelect={(event) => {
-                              event.preventDefault();
-                              void handleRemoveWorkspace();
-                            }}
-                          >
-                            <XIcon className="h-3.5 w-3.5" />
-                            {intl.formatMessage({
-                              id: "workspaceSidebar.remove",
-                            })}
-                          </DropdownMenuItem>
+                          {variant !== "moni" ? (
+                            <DropdownMenuItem
+                              data-testid={testId(TID_WORKSPACE_CLOSE, tab.workspacePath)}
+                              onMouseDown={(event) => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                              }}
+                              onSelect={(event) => {
+                                event.preventDefault();
+                                void handleRemoveWorkspace();
+                              }}
+                            >
+                              <XIcon className="h-3.5 w-3.5" />
+                              {intl.formatMessage({
+                                id: "workspaceSidebar.remove",
+                              })}
+                            </DropdownMenuItem>
+                          ) : null}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     ) : null}

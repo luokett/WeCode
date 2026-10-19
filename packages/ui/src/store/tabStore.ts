@@ -146,6 +146,11 @@ function labelFromPath(path: string): string {
   return segments[segments.length - 1] ?? path;
 }
 
+/** moni 是固定入口：任何关闭/移除路径都不能把它从标签页里去掉。 */
+function isMoniWorkspacePath(path: string): boolean {
+  return path.replace(/\\/g, "/").replace(/\/+$/, "").endsWith("/.wecode/workspace/moni");
+}
+
 function createWorkspaceTab(
   workspacePath: string,
   options?: WorkspaceTabOptions,
@@ -351,6 +356,9 @@ export function createTabStore(storage: StorageLike | null | undefined = undefin
       }
 
       const closingTab = tabs[index] ?? null;
+      if (closingTab && "workspacePath" in closingTab && isMoniWorkspacePath(closingTab.workspacePath)) {
+        return;
+      }
       const newTabs = tabs.filter((t) => t.id !== tabId);
 
       // 如果关闭的是当前激活的 tab，需要切换到相邻 tab

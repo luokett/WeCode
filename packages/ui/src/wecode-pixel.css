@@ -246,3 +246,33 @@ html.wecode-pixel [role="dialog"] {
   border: 1px solid var(--color-border);
   box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.5);
 }
+
+/* 侧栏会话行：moni 卡片同款微立体方块 + 行间留白。 */
+html.wecode-pixel #sidebar [data-testid="task-list"] ul[class*="space-y"] {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+html.wecode-pixel #sidebar [data-testid="task-list"] ul[class*="space-y"] > li {
+  margin-top: 0 !important;
+}
+html.wecode-pixel #sidebar [data-testid^="task-item"] {
+  padding-right: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 3px;
+  background: var(--color-card);
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.045),
+    2px 2px 0 rgba(0, 0, 0, 0.35);
+}
+html.wecode-pixel #sidebar [data-testid^="task-item"]:hover {
+  border-color: var(--color-border-hover);
+  background: var(--color-card-selected);
+}
+html.wecode-pixel #sidebar [data-testid^="task-item"].bg-selected {
+  border-color: rgba(255, 255, 255, 0.2);
+  background: var(--color-card-selected) !important;
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 255, 255, 0.07),
+    2px 2px 0 rgba(0, 0, 0, 0.45);
+}

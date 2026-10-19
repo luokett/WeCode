@@ -11,9 +11,6 @@ import {
   useRef,
   useState,
 } from "react";
-// WeCode 品牌水印：素材取自主人应用图标抠出的丝带 W（深浅两版）。
-import darkEmptyStateLogoUrl from "@/assets/wecode-w-light.png";
-import lightEmptyStateLogoUrl from "@/assets/wecode-w-dark.png";
 import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
@@ -213,7 +210,7 @@ export function ConversationDraftEmptyState({
           "-translate-x-1/2 -translate-y-1/2 text-foreground-subtlest",
         )}
       >
-        <ZCodeEmptyStateLogo className="h-full w-full" />
+        <PixelEmptyStateW className="h-full w-full" />
       </div>
       <p
         ref={greetingContainerRef}
@@ -243,36 +240,79 @@ export function ConversationDraftEmptyState({
   );
 }
 
-function ZCodeEmptyStateLogo({ className }: { className?: string }) {
-  // WeCode 品牌：深浅两版水印都用应用图标抠出的丝带 W（深色主题用浅色 W，
-  // 浅色主题用深色 W）；官方原版为 Z.ai 的 "Z" 水印。渐隐遮罩保持原交互。
-  const maskStyle = {
-    WebkitMaskImage: "linear-gradient(to bottom, black 0%, transparent 70%, transparent 100%)",
-    maskImage: "linear-gradient(to bottom, black 0%, transparent 70%, transparent 100%)",
-    WebkitMaskRepeat: "no-repeat",
-    maskRepeat: "no-repeat",
-    WebkitMaskSize: "100% 100%",
-    maskSize: "100% 100%",
-  } as const;
+const EMPTY_STATE_W_MASK_STYLE = {
+  WebkitMaskImage: "linear-gradient(to bottom, black 0%, transparent 70%, transparent 100%)",
+  maskImage: "linear-gradient(to bottom, black 0%, transparent 70%, transparent 100%)",
+  WebkitMaskRepeat: "no-repeat",
+  maskRepeat: "no-repeat",
+  WebkitMaskSize: "100% 100%",
+  maskSize: "100% 100%",
+} as const;
+
+/** 12×12 马赛克 W：大块腿逐级溶解成 1px 颗粒，深浅用透明度分级。 */
+const PIXEL_EMPTY_W_BLOCKS = [
+  // 左腿：3×3 → 2×2 → 1×1
+  [0, 1, 3, 3, 0.28],
+  [1, 4, 2, 2, 0.22],
+  [1, 6, 2, 2, 0.16],
+  [1, 8, 1, 1, 0.12],
+  [2, 9, 1, 1, 0.09],
+  // 右腿
+  [9, 1, 3, 3, 0.26],
+  [9, 4, 2, 2, 0.2],
+  [9, 6, 2, 2, 0.15],
+  [10, 8, 1, 1, 0.11],
+  [9, 9, 1, 1, 0.08],
+  // 中间 V：1px 小方块
+  [3, 7, 1, 1, 0.16],
+  [4, 8, 1, 1, 0.14],
+  [5, 9, 1, 1, 0.12],
+  [4, 9, 1, 1, 0.1],
+  [5, 10, 1, 1, 0.08],
+  [6, 9, 1, 1, 0.12],
+  [7, 9, 1, 1, 0.1],
+  [7, 8, 1, 1, 0.14],
+  [8, 7, 1, 1, 0.16],
+  // 散落颗粒
+  [0, 0, 1, 1, 0.08],
+  [3, 0, 1, 1, 0.06],
+  [6, 1, 1, 1, 0.05],
+  [8, 0, 1, 1, 0.07],
+  [11, 2, 1, 1, 0.07],
+  [0, 3, 1, 2, 0.06],
+  [0, 10, 1, 1, 0.06],
+  [2, 11, 1, 1, 0.05],
+  [5, 11, 1, 1, 0.04],
+  [8, 11, 1, 1, 0.05],
+  [11, 4, 1, 2, 0.06],
+  [11, 10, 1, 1, 0.06],
+  [5, 4, 1, 1, 0.05],
+  [6, 5, 1, 1, 0.05],
+  [9, 11, 1, 1, 0.05],
+] as const;
+
+function PixelEmptyStateW({ className }: { className?: string }) {
   return (
-    <>
-      <img
-        aria-hidden="true"
-        className={cn(className, "object-contain opacity-70 dark:hidden")}
-        style={maskStyle}
-        src={lightEmptyStateLogoUrl}
-        alt=""
-        draggable={false}
-      />
-      <img
-        aria-hidden="true"
-        className={cn(className, "hidden object-contain dark:block")}
-        data-v4-draft-logo="dark"
-        style={maskStyle}
-        src={darkEmptyStateLogoUrl}
-        alt=""
-        draggable={false}
-      />
-    </>
+    <svg
+      viewBox="0 0 12 12"
+      className={cn(className, "text-foreground")}
+      style={EMPTY_STATE_W_MASK_STYLE}
+      shapeRendering="crispEdges"
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+      data-v4-draft-logo="pixel"
+    >
+      {PIXEL_EMPTY_W_BLOCKS.map(([x, y, width, height, opacity], index) => (
+        <rect
+          key={index}
+          x={x}
+          y={y}
+          width={width}
+          height={height}
+          fillOpacity={opacity}
+        />
+      ))}
+    </svg>
   );
 }
