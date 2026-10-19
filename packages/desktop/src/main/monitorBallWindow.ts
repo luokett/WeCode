@@ -441,24 +441,7 @@ export function createMonitorBallWindow(
     }
     if (win.isDestroyed()) return;
     if (next) {
-      // 重新显示统一回到短胶囊：隐藏前的展开态不带回来，避免显示后状态错位。
-      if (expanded) {
-        stopWidthAnimation();
-        stopHeightShrink();
-        expanded = false;
-        const bounds = win.getBounds();
-        const width = COLLAPSED_CONTENT_WIDTH + WINDOW_PAD;
-        const pos = clampToWorkArea(
-          Math.round(bounds.x + (bounds.width - width) / 2),
-          bounds.y,
-          width,
-          COLLAPSED_HEIGHT,
-        );
-        win.setBounds({ x: pos.x, y: pos.y, width, height: COLLAPSED_HEIGHT });
-        win.setFocusable(false);
-        expandAnchorY = null;
-        draggedWhileExpanded = false;
-      }
+      // 保持隐藏前的展开/收起状态，窗口尺寸和渲染层 CSS 始终一致。
       win.setAlwaysOnTop(true, "screen-saver");
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       if (!win.isVisible()) win.showInactive();
