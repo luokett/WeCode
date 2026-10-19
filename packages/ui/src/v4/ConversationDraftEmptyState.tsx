@@ -7,11 +7,12 @@
 import {
   type CSSProperties,
   useEffect,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import darkEmptyStateLogoUrl from "@/assets/wecode-welcome-w-dark.png";
+import lightEmptyStateLogoUrl from "@/assets/wecode-welcome-w-light.png";
 import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
@@ -211,7 +212,7 @@ export function ConversationDraftEmptyState({
           "-translate-x-1/2 -translate-y-1/2 text-foreground-subtlest",
         )}
       >
-        <PixelDissolveW className="h-full w-full" />
+        <ZCodeEmptyStateLogo className="h-full w-full" />
       </div>
       <p
         ref={greetingContainerRef}
@@ -241,64 +242,25 @@ export function ConversationDraftEmptyState({
   );
 }
 
-const EMPTY_STATE_W_PATH = "M2 2 L4.5 10 L6.5 4 L8.5 10 L11 2";
-
-/** 主体保持平滑的品牌 W，下半身用细小的棋盘像素逐渐消逝。 */
-function PixelDissolveW({ className }: { className?: string }) {
-  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const clipId = `wecode-w-clip-${uid}`;
-  const ditherId = `wecode-w-dither-${uid}`;
-  const fadeId = `wecode-w-fade-${uid}`;
-  const maskId = `wecode-w-mask-${uid}`;
+/** 欢迎页 W：K 版破碎造型，已做灰度处理。 */
+function ZCodeEmptyStateLogo({ className }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 12 12"
-      className={cn(className, "text-foreground")}
-      fill="none"
-      aria-hidden="true"
-      focusable="false"
-      data-v4-draft-logo="pixel"
-    >
-      <defs>
-        <clipPath id={clipId}>
-          <path
-            d={EMPTY_STATE_W_PATH}
-            fill="none"
-            stroke="#fff"
-            strokeWidth={2.2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </clipPath>
-        <pattern id={ditherId} width="0.3" height="0.3" patternUnits="userSpaceOnUse">
-          <rect width="0.14" height="0.14" fill="currentColor" />
-        </pattern>
-        <linearGradient id={fadeId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0.3" stopColor="#fff" stopOpacity="0" />
-          <stop offset="1" stopColor="#fff" stopOpacity="1" />
-        </linearGradient>
-        <mask id={maskId}>
-          <rect width="12" height="12" fill={`url(#${fadeId})`} />
-        </mask>
-      </defs>
-      <path
-        d={EMPTY_STATE_W_PATH}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2.2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        opacity={0.2}
+    <>
+      <img
+        aria-hidden="true"
+        className={cn(className, "object-contain dark:hidden")}
+        src={darkEmptyStateLogoUrl}
+        alt=""
+        draggable={false}
       />
-      <g clipPath={`url(#${clipId})`} mask={`url(#${maskId})`} shapeRendering="crispEdges">
-        <rect width="12" height="12" fill={`url(#${ditherId})`} opacity={0.32} />
-      </g>
-      <g fill="currentColor" shapeRendering="crispEdges">
-        <rect x="4.2" y="10.8" width="0.16" height="0.16" fillOpacity=".1" />
-        <rect x="5.2" y="11.1" width="0.12" height="0.12" fillOpacity=".08" />
-        <rect x="7" y="11" width="0.14" height="0.14" fillOpacity=".08" />
-        <rect x="8" y="10.8" width="0.16" height="0.16" fillOpacity=".1" />
-      </g>
-    </svg>
+      <img
+        aria-hidden="true"
+        className={cn(className, "hidden object-contain dark:block")}
+        data-v4-draft-logo="wecode"
+        src={lightEmptyStateLogoUrl}
+        alt=""
+        draggable={false}
+      />
+    </>
   );
 }
