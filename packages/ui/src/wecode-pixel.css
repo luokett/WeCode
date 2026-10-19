@@ -95,9 +95,9 @@ html.wecode-pixel .rounded-3xl {
 html.wecode-pixel #sidebar {
   background-color: var(--color-sidebar);
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M11 8h2v3h3v2h-3v3h-2v-3H8v-2h3z' fill='%23ffffff' fill-opacity='.05'/%3E%3C/svg%3E"),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Ccircle cx='1' cy='1' r='.5' fill='%23ffffff' fill-opacity='.12'/%3E%3C/svg%3E");
-  background-size: 24px 24px, 8px 8px;
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cpath d='M23 18h2v5h5v2h-5v5h-2v-5h-5v-2h5z' fill='%23ffffff' fill-opacity='.045'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Ccircle cx='1' cy='1' r='.5' fill='%23ffffff' fill-opacity='.10'/%3E%3C/svg%3E");
+  background-size: 48px 48px, 8px 8px;
   background-repeat: repeat, repeat;
   border-right: 1px solid var(--color-border);
 }
@@ -147,12 +147,12 @@ html.wecode-pixel #sidebar [data-testid="moni-workspace-section"] li::after {
 /* 主聊天背景：极淡的像素点阵，只在内容空白处可见。 */
 html.wecode-pixel main.bg-background {
   background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='7' viewBox='0 0 7 7' shape-rendering='crispEdges'%3E%3Cg fill='%23ffffff' fill-opacity='.04'%3E%3Crect x='0' y='0' width='1' height='7'/%3E%3Crect x='6' y='0' width='1' height='7'/%3E%3Crect x='1' y='6' width='1' height='1'/%3E%3Crect x='5' y='6' width='1' height='1'/%3E%3Crect x='2' y='5' width='1' height='1'/%3E%3Crect x='4' y='5' width='1' height='1'/%3E%3Crect x='3' y='4' width='1' height='2'/%3E%3C/g%3E%3C/svg%3E"),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M15 11h2v4h4v2h-4v4h-2v-4h-4v-2h4z' fill='%23ffffff' fill-opacity='.045'/%3E%3C/svg%3E"),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Ccircle cx='1' cy='1' r='.5' fill='%23ffffff' fill-opacity='.06'/%3E%3C/svg%3E");
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='7' viewBox='0 0 7 7' shape-rendering='crispEdges' fill='%23ffffff'%3E%3Cg fill-opacity='.10'%3E%3Crect x='0' y='0' width='1' height='1'/%3E%3Crect x='6' y='0' width='1' height='1'/%3E%3C/g%3E%3Cg fill-opacity='.088'%3E%3Crect x='0' y='1' width='1' height='1'/%3E%3Crect x='6' y='1' width='1' height='1'/%3E%3C/g%3E%3Cg fill-opacity='.076'%3E%3Crect x='0' y='2' width='1' height='1'/%3E%3Crect x='6' y='2' width='1' height='1'/%3E%3C/g%3E%3Cg fill-opacity='.064'%3E%3Crect x='0' y='3' width='1' height='1'/%3E%3Crect x='3' y='3' width='1' height='1'/%3E%3Crect x='6' y='3' width='1' height='1'/%3E%3C/g%3E%3Cg fill-opacity='.052'%3E%3Crect x='0' y='4' width='1' height='1'/%3E%3Crect x='3' y='4' width='1' height='1'/%3E%3Crect x='6' y='4' width='1' height='1'/%3E%3C/g%3E%3Cg fill-opacity='.04'%3E%3Crect x='0' y='5' width='1' height='1'/%3E%3Crect x='2' y='5' width='1' height='1'/%3E%3Crect x='4' y='5' width='1' height='1'/%3E%3Crect x='6' y='5' width='1' height='1'/%3E%3C/g%3E%3Cg fill-opacity='.03'%3E%3Crect x='0' y='6' width='1' height='1'/%3E%3Crect x='1' y='6' width='1' height='1'/%3E%3Crect x='5' y='6' width='1' height='1'/%3E%3Crect x='6' y='6' width='1' height='1'/%3E%3C/g%3E%3C/svg%3E")
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Cpath d='M31 25h2v6h6v2h-6v6h-2v-6h-6v-2h6z' fill='%23ffffff' fill-opacity='.04'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Ccircle cx='1' cy='1' r='.5' fill='%23ffffff' fill-opacity='.05'/%3E%3C/svg%3E");
   background-repeat: no-repeat, repeat, repeat;
-  background-position: center 34%, 0 0, 0 0;
-  background-size: 260px auto, 32px 32px, 8px 8px;
+  background-position: center 36%, 0 0, 0 0;
+  background-size: 340px auto, 64px 64px, 8px 8px;
 }
 
 /* 输入框：方正外壳 + 硬阴影 + 像素角标 + 斜面高光。 */
