@@ -79,15 +79,6 @@ function readDevPolicyConfig(): MonitorPolicyConfig | undefined {
   }
 }
 
-function describeAge(at: number): string {
-  const diff = Date.now() - at;
-  if (!Number.isFinite(diff) || diff < 0) return "刚刚";
-  if (diff < 60_000) return "刚刚";
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
-  return `${Math.floor(diff / 86_400_000)} 天前`;
-}
-
 function splitModelValue(value: string): { providerId: string; modelId: string } | null {
   const slash = value.indexOf("/");
   if (slash <= 0 || slash >= value.length - 1) return null;
@@ -597,8 +588,8 @@ export function MonitorBall({
   );
 
   // ── moni 专属对话 ─────────────────────────────────────────────
-  // 第一次提问时建一个专属会话（标题来自首条问题），之后复用；每次把全部会话快照
-  // 附在问题后面，让回答有全局上下文。会话是真普通会话，用户可在主窗口继续追问。
+  // 第一次提问时建一个专属会话（标题来自首条问题），之后复用。
+  // 只发送用户原话；moni 的角色/工具规则在 moni 工作区的 AGENTS.md 里加载。
   const askMoni = useCallback(
     async (text: string) => {
       // 编排：/dispatch <需求> 或 “派发：<需求>” → 先拆解计划，等主人确认后再派发。
@@ -656,38 +647,6 @@ export function MonitorBall({
         }
       }
       const modelSelection = selectedModelSelection;
-      const snapshot =
-        sessionViews.length > 0
-          ? sessionViews
-              .slice(0, 40)
-              .map((session) => {
-                const phase = session.pending
-                  ? "等用户回复"
-                  : session.phase === "running" || session.phase === "prewarming"
-                    ? "运行中"
-                    : session.phase === "error"
-                      ? "出错"
-                      : session.phase === "completedInterrupted"
-                        ? "已中断"
-                        : "空闲";
-                return `- ${session.title ?? session.sessionId}：${phase}，最近更新 ${describeAge(session.updatedAt)}`;
-              })
-              .join("\n")
-          : "- （当前没有会话）";
-      const content = [
-        text,
-        "",
-        "——",
-        "你是moni，第三级编排器，可以直接指挥普通会话来完成任务。",
-        "当前会话快照（仅作参考；实时状态以工具结果为准）：",
-        snapshot,
-        "",
-        "可用工具：moni_session_list / moni_session_adopt / moni_session_release / moni_session_ask / moni_session_send / moni_session_status / moni_session_reply / moni_session_nudge。",
-        "需要操作或与普通会话对话时，必须先调用工具，不要声称没有权限，也不要只凭快照回答。",
-        "接管已有会话：先 session_list 找到它，再 session_adopt（最多同时接管 4 个，超出先用 session_release 释放）；发任务/追问用 session_ask；长任务用 session_send，之后用 session_status / session_reply 查看。",
-        "你的接管情况、当前正在对话的会话和最近动作会显示在胶囊面板。",
-        "不要修改文件；不要替主人批准权限；删除、改权限、跨项目改动、连续失败等重大决策先停下来问主人。",
-      ].join("\n");
 
       const createSession = async (): Promise<{
         taskId: string;
@@ -737,7 +696,7 @@ export function MonitorBall({
           clientId: "monitor",
           clientLabel: "monitor (chat)",
           ...(modelSelection ? { modelSelection } : {}),
-          content,
+          content: text,
         });
       };
 

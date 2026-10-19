@@ -59,6 +59,8 @@ export interface MoniOverviewSession {
   phase: string;
   pendingUser: boolean;
   lastOutput: string;
+  /** 最后一条输出对应的时间；UI 用它显示“最后输出 · X 前”。 */
+  outputAt: number;
   updatedAt: number;
 }
 

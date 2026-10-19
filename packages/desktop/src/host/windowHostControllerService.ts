@@ -597,46 +597,131 @@ export function createWindowHostControllerRuntime(options: {
   }
 
   let moniOverviewCache: { at: number; value: MoniOverview } | null = null;
+  let moniOverviewInFlight: Promise<MoniOverview> | null = null;
+  /** 空闲/已完成的会话最多每 30s 补读一次输出，避免每 5s 轮询都 resume 旧会话。 */
+  const moniOutputReadAt = new Map<string, number>();
+  const MONI_OUTPUT_READ_TTL_MS = 30_000;
 
-  function computeMoniOverview(): MoniOverview {
-    const rows = projection.getTasks();
-    const sessions = readMoniAdoptions()
-      .slice(0, MAX_ADOPTED_SESSIONS)
-      .map((record): MoniOverviewSession => {
-        const row = rows.find((item) => item.address.taskId === record.taskId);
-        const workspacePath = row?.address.workspacePath ?? record.workspacePath;
-        const workspaceIdentity = row?.address.workspaceIdentity ?? record.workspaceIdentity;
-        // 输出由 MCP 在接管/追问/读回复时写入，避免轮询旧会话触发 resume。
-        const lastOutput = record.lastOutput ?? "";
-        if (!row) {
-          return {
-            sessionId: record.taskId,
-            title: record.title,
-            workspacePath,
-            ...(workspaceIdentity ? { workspaceIdentity } : {}),
-            phase: "offline",
-            pendingUser: false,
-            lastOutput,
-            updatedAt: record.outputAt ?? record.adoptedAt,
-          };
-        }
-        return {
-          sessionId: row.address.taskId,
-          title: row.meta.title,
-          workspacePath: row.address.workspacePath,
-          ...(row.address.workspaceIdentity
-            ? { workspaceIdentity: row.address.workspaceIdentity }
-            : {}),
-          phase: row.activity?.phase ?? row.meta.status ?? "",
-          pendingUser: row.activity?.pendingInteractions != null,
-          lastOutput,
-          updatedAt: row.activity?.lastActivityAt ?? row.meta.updatedAt,
-        };
+  interface MoniLiveOutput {
+    text: string;
+    at: number;
+  }
+
+  /** 取最后一条有正文的助手消息；运行中的 partial checkpoint 也接受。 */
+  function lastAssistantOutput(
+    snapshot: Awaited<ReturnType<IZCodeTaskService["getTaskSnapshot"]>>,
+  ): MoniLiveOutput | null {
+    const messages = snapshot?.messages ?? [];
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index]!;
+      if (message.role !== "assistant") continue;
+      const partText =
+        message.parts
+          ?.filter(
+            (part): part is { type: "content"; content: string } => part.type === "content",
+          )
+          .map((part) => part.content)
+          .join("\n")
+          .trim() ?? "";
+      const text = (partText || message.content).replace(/\s+/g, " ").trim();
+      if (!text) continue;
+      return { text: text.slice(0, 400), at: message.timestamp };
+    }
+    return null;
+  }
+
+  async function readLiveMoniOutput(
+    record: ReturnType<typeof readMoniAdoptions>[number],
+    row: WindowHostControllerTaskRow,
+  ): Promise<MoniLiveOutput | null> {
+    const resolved = options.resolveSource({
+      workspacePath: row.address.workspacePath,
+      ...(row.address.workspaceIdentity
+        ? { workspaceIdentity: row.address.workspaceIdentity }
+        : {}),
+    });
+    if (!resolved?.taskService) return null;
+    try {
+      const snapshot = await resolved.taskService.getTaskSnapshot({
+        taskId: record.taskId,
+        workspacePath: row.address.workspacePath,
+        ...(row.address.workspaceIdentity
+          ? { workspaceIdentity: row.address.workspaceIdentity }
+          : {}),
+        messageLimit: 8,
+        byteBudget: 48_000,
       });
+      return lastAssistantOutput(snapshot);
+    } catch {
+      return null;
+    }
+  }
+
+  async function computeMoniOverview(): Promise<MoniOverview> {
+    const rows = projection.getTasks();
+    const now = Date.now();
+    const ask = readMoniAskStatus();
+    const sessions = await Promise.all(
+      readMoniAdoptions()
+        .slice(0, MAX_ADOPTED_SESSIONS)
+        .map(async (record): Promise<MoniOverviewSession> => {
+          const row = rows.find((item) => item.address.taskId === record.taskId);
+          const workspacePath = row?.address.workspacePath ?? record.workspacePath;
+          const workspaceIdentity = row?.address.workspaceIdentity ?? record.workspaceIdentity;
+          const talking = ask?.sessionId === record.taskId;
+          // 正在被 moni 追问的会话即使不在当前投影里，也要显示“思考中”转圈。
+          const phase = talking
+            ? "running"
+            : (row?.activity?.phase ??
+              row?.meta.status ??
+              (record.lastOutput ? "completedSuccess" : ""));
+          const pendingUser = row?.activity?.pendingInteractions != null;
+          const active = talking || phase === "running" || phase === "prewarming" || pendingUser;
+          const lastActivityAt = row?.activity?.lastActivityAt ?? row?.meta.updatedAt ?? 0;
+          const stale =
+            Boolean(record.lastOutput) && lastActivityAt > (record.outputAt ?? 0);
+          const lastReadAt = moniOutputReadAt.get(record.taskId) ?? 0;
+          // 运行中每轮都读；空闲会话只在缺输出/输出落后时低频补读，避免反复 resume。
+          const shouldRead =
+            Boolean(row) &&
+            (active ||
+              ((!record.lastOutput || stale) &&
+                now - lastReadAt >= MONI_OUTPUT_READ_TTL_MS));
+          const live = shouldRead && row ? await readLiveMoniOutput(record, row) : null;
+          if (shouldRead) moniOutputReadAt.set(record.taskId, now);
+          const lastOutput = live?.text || record.lastOutput || "";
+          const outputAt = live?.at ?? record.outputAt ?? 0;
+          if (!row) {
+            return {
+              sessionId: record.taskId,
+              title: record.title,
+              workspacePath,
+              ...(workspaceIdentity ? { workspaceIdentity } : {}),
+              phase,
+              pendingUser: false,
+              lastOutput,
+              outputAt,
+              updatedAt: record.outputAt ?? record.adoptedAt,
+            };
+          }
+          return {
+            sessionId: row.address.taskId,
+            title: row.meta.title,
+            workspacePath: row.address.workspacePath,
+            ...(row.address.workspaceIdentity
+              ? { workspaceIdentity: row.address.workspaceIdentity }
+              : {}),
+            phase,
+            pendingUser,
+            lastOutput,
+            outputAt,
+            updatedAt: lastActivityAt,
+          };
+        }),
+    );
     const activity = readMoniActivity()
       .slice(0, 6)
       .map(({ at, kind, text }) => ({ at, kind, text }));
-    const ask = readMoniAskStatus();
     const moniRow = rows
       .filter((row) => isMoniWorkspacePath(row.address.workspacePath))
       .sort((left, right) => right.meta.updatedAt - left.meta.updatedAt)[0];
@@ -660,7 +745,11 @@ export function createWindowHostControllerRuntime(options: {
     if (moniOverviewCache && Date.now() - moniOverviewCache.at < 2500) {
       return moniOverviewCache.value;
     }
-    return computeMoniOverview();
+    if (moniOverviewInFlight) return moniOverviewInFlight;
+    moniOverviewInFlight = computeMoniOverview().finally(() => {
+      moniOverviewInFlight = null;
+    });
+    return moniOverviewInFlight;
   }
 
   function createAttachmentService(): IWindowControllerService & { dispose(): void } {

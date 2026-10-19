@@ -32,6 +32,7 @@ interface MoniSessionView {
   phase: string;
   pendingUser: boolean;
   lastOutput: string;
+  outputAt: number;
   updatedAt: number;
 }
 
@@ -231,20 +232,24 @@ function relativeTime(at: number): string {
   return `${Math.floor(diff / 86_400_000)} 天前`;
 }
 
-function moniPhaseOf(session: MoniSessionView): { tone: string; label: string } {
-  if (session.pendingUser) return { tone: "wait", label: "等你处理" };
+function moniPhaseOf(session: MoniSessionView): {
+  tone: string;
+  label: string;
+  busy: boolean;
+} {
+  if (session.pendingUser) return { tone: "wait", label: "等你处理", busy: false };
   switch (session.phase) {
     case "running":
     case "prewarming":
-      return { tone: "run", label: "运行中" };
+      return { tone: "run", label: "思考中", busy: true };
     case "error":
-      return { tone: "bad", label: "出错" };
+      return { tone: "bad", label: "出错", busy: false };
     case "completedInterrupted":
-      return { tone: "warn", label: "已中断" };
+      return { tone: "warn", label: "已中断", busy: false };
     case "offline":
-      return { tone: "idle", label: "未加载" };
+      return { tone: "idle", label: "未加载", busy: false };
     default:
-      return { tone: "idle", label: relativeTime(session.updatedAt) };
+      return { tone: "idle", label: "空闲", busy: false };
   }
 }
 
@@ -275,10 +280,20 @@ function renderMoni(): void {
       <div class="moni-card" data-session="${encodeURIComponent(session.sessionId)}" data-workspace="${encodeURIComponent(session.workspacePath)}" role="button" tabindex="0">
         <div class="mc-head">
           <span class="mc-title">${escapeHtml(session.title)}</span>
-          <span class="mc-phase ${phase.tone}">${phase.label}</span>
+          <span class="mc-phase ${phase.tone}">${phase.busy ? '<span class="mc-spinner"></span>' : ""}${phase.label}</span>
         </div>
-        <div class="mc-output">${session.lastOutput ? escapeHtml(session.lastOutput) : "暂无输出"}</div>
-        <div class="mc-meta">${relativeTime(session.updatedAt)}</div>
+        <div class="mc-output${phase.busy && !session.lastOutput ? " mc-output-pending" : ""}">${
+          session.lastOutput
+            ? escapeHtml(session.lastOutput)
+            : phase.busy
+              ? "正在思考…"
+              : "暂无输出"
+        }</div>
+        <div class="mc-meta">${
+          session.lastOutput
+            ? `最后输出 · ${relativeTime(session.outputAt || session.updatedAt)}`
+            : "等待输出"
+        }</div>
       </div>`;
     })
     .join("");
