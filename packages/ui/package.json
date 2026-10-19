@@ -11,6 +11,7 @@
     "./e2e-store-bridge": "./src/lib/e2eStoreBridgeBootstrap.ts",
     "./remote-workspace-session-store": "./src/store/remoteWorkspaceSessionStore.ts",
     "./styles.css": "./src/styles.css",
+    "./wecode-pixel.css": "./src/wecode-pixel.css",
     "./replay": "./src/replay.ts"
   },
   "scripts": {

@@ -893,6 +893,53 @@
           animation: none;
         }
       }
+
+      /* WeCode 轻像素：方正圆角、方块状态点、等宽元信息。 */
+      .ball {
+        border-radius: 2px;
+        box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.55);
+      }
+      .panel {
+        border-radius: 0 0 3px 3px;
+        box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.5);
+      }
+      .shell.open .ball {
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+      }
+      .moni-card,
+      .dispatch-card,
+      .orch-card,
+      .btn,
+      .modelbar select,
+      .askbar input,
+      .askbar .send,
+      .panel-hide,
+      .close {
+        border-radius: 2px;
+      }
+      .dot,
+      .ms-dot,
+      .orch-dot {
+        border-radius: 1px;
+      }
+      .mc-spinner {
+        border-radius: 50%;
+      }
+      .section-head,
+      .moni-log-head,
+      .mc-phase,
+      .mc-meta,
+      .ma-entry time,
+      .log-entry time,
+      .foot {
+        font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      }
+      .mc-meta,
+      .ma-entry time,
+      .log-entry time {
+        letter-spacing: 0.02em;
+      }
     </style>
   </head>
   <body>

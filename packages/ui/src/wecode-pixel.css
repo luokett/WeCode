@@ -1,0 +1,130 @@
+/**
+ * WeCode 轻像素主题覆盖层。
+ *
+ * 只改视觉 token 和少量结构类，不碰组件逻辑；上游 ZCode 组件继续复用。
+ * 仅在桌面根节点带 .wecode-pixel 时生效，方便随时回退。
+ */
+
+html.wecode-pixel.theme-zai-dark {
+  --color-background: #0b0b0b;
+  --color-background-win-alt: #141414;
+  --color-background-alt: color-mix(in oklab, #141414 60%, transparent);
+  --color-header: #0f0f0f;
+  --color-panel: #111111;
+  --color-sidebar: #090909;
+  --color-card: #171717;
+  --color-card-selected: #202020;
+  --color-popover: #181818;
+  --color-popover-header: #111111;
+  --color-input: #141414;
+  --color-surface: rgba(255, 255, 255, 0.045);
+  --color-surface-hover: rgba(255, 255, 255, 0.08);
+  --color-hover: rgba(255, 255, 255, 0.045);
+  --color-selected: rgba(255, 255, 255, 0.09);
+  --color-border: rgba(255, 255, 255, 0.11);
+  --color-border-hover: rgba(255, 255, 255, 0.18);
+  --color-foreground: #e6e6e6;
+  --color-foreground-subtle: rgba(230, 230, 230, 0.58);
+  --color-foreground-subtlest: rgba(230, 230, 230, 0.35);
+  --color-brand: #f2f2f2;
+  --color-primary: #e6e6e6;
+  --color-primary-foreground: #0b0b0b;
+  --color-secondary: #1d1d1d;
+  --color-accent: #1b1b1b;
+  --color-tab: #101010;
+  --color-tab-active: #181818;
+  --color-menu: #181818;
+  --color-menu-hover: #202020;
+  --color-toast: #181818;
+  --color-tooltip: #181818;
+  --color-tooltip-foreground: #e6e6e6;
+  --color-tooltip-tag: #242424;
+  --color-tooltip-tag-foreground: #b9b9b9;
+  --color-tag: #1f1f1f;
+  /* 轨迹/工具色统一收成灰阶，只靠明度区分。 */
+  --color-trajectory-user: #d8d8d8;
+  --color-trajectory-assistant: #bdbdbd;
+  --color-trajectory-reasoning: #8f8f8f;
+  --color-trajectory-tool-call: #a8a8a8;
+  --color-trajectory-tool-result: #7f7f7f;
+  --color-idle-task: #9a9a9a;
+  --color-idle-task-surface: rgba(255, 255, 255, 0.06);
+}
+
+/* 方圆角：保留 rounded-full 给头像/胶囊，其余收到 1–5px。 */
+html.wecode-pixel .rounded-sm {
+  border-radius: 1px;
+}
+html.wecode-pixel .rounded-md {
+  border-radius: 2px;
+}
+html.wecode-pixel .rounded-lg {
+  border-radius: 3px;
+}
+html.wecode-pixel .rounded-xl {
+  border-radius: 4px;
+}
+html.wecode-pixel .rounded-2xl {
+  border-radius: 5px;
+}
+html.wecode-pixel .rounded-3xl {
+  border-radius: 6px;
+}
+
+/* 侧栏：更深的底、点阵纹理、等宽分区标题。 */
+html.wecode-pixel #sidebar {
+  background-color: var(--color-sidebar);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Ccircle cx='1' cy='1' r='.5' fill='%23ffffff' fill-opacity='.055'/%3E%3C/svg%3E");
+  background-size: 8px 8px;
+  border-right: 1px solid var(--color-border);
+}
+html.wecode-pixel #sidebar [data-testid^="workspace-item"] {
+  border-radius: 2px;
+}
+html.wecode-pixel .wecode-section-title {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+html.wecode-pixel #sidebar [data-testid="moni-workspace-section"] [data-testid^="workspace-item"] {
+  border-radius: 2px;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.55);
+}
+
+/* 输入框：方正外壳 + 硬阴影 + 白底黑箭头。 */
+html.wecode-pixel form:has([data-testid="chat-input"]) > div {
+  border-radius: 3px;
+  border-color: var(--color-border);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.55);
+}
+html.wecode-pixel form:has([data-testid="chat-input"]) button[type="submit"] {
+  border-radius: 2px;
+}
+
+/* 代码块：1px 硬边、像素投影、头部细线。 */
+html.wecode-pixel [data-language] {
+  border: 1px solid var(--color-border);
+  border-radius: 3px !important;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.5);
+}
+html.wecode-pixel [data-language] > div:first-child {
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* 用户消息：小方框 + 1px 描边，替代大圆角气泡。 */
+html.wecode-pixel .is-user > div {
+  border: 1px solid var(--color-border);
+  border-radius: 2px !important;
+  background: var(--color-card) !important;
+}
+
+/* 浮层/弹窗统一硬边，避免大面积柔光。 */
+html.wecode-pixel [data-radix-popper-content-wrapper] > * {
+  border-radius: 3px;
+}
+html.wecode-pixel [role="dialog"] {
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.5);
+}
