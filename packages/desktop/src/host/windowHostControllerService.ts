@@ -601,19 +601,24 @@ export function createWindowHostControllerRuntime(options: {
   /** 空闲/已完成的会话最多每 30s 补读一次输出，避免每 5s 轮询都 resume 旧会话。 */
   const moniOutputReadAt = new Map<string, number>();
   const MONI_OUTPUT_READ_TTL_MS = 30_000;
+  /** 实时读到的最新输出；用于下一次轮询没有读取时保持同一版本，避免旧记录/新快照来回切。 */
+  const moniLatestOutput = new Map<
+    string,
+    { text: string; messageAt: number; readAt: number }
+  >();
 
   interface MoniLiveOutput {
     text: string;
     at: number;
   }
 
-  /** 取最后一条有正文的助手消息；运行中的 partial checkpoint 也接受。 */
+  /** 取时间戳最新的一条有正文的助手消息；运行中的 partial checkpoint 也接受。 */
   function lastAssistantOutput(
     snapshot: Awaited<ReturnType<IZCodeTaskService["getTaskSnapshot"]>>,
   ): MoniLiveOutput | null {
     const messages = snapshot?.messages ?? [];
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const message = messages[index]!;
+    let best: MoniLiveOutput | null = null;
+    for (const message of messages) {
       if (message.role !== "assistant") continue;
       const partText =
         message.parts
@@ -625,9 +630,11 @@ export function createWindowHostControllerRuntime(options: {
           .trim() ?? "";
       const text = (partText || message.content).replace(/\s+/g, " ").trim();
       if (!text) continue;
-      return { text: text.slice(0, 400), at: message.timestamp };
+      if (best === null || message.timestamp >= best.at) {
+        best = { text: text.slice(0, 400), at: message.timestamp };
+      }
     }
-    return null;
+    return best;
   }
 
   async function readLiveMoniOutput(
@@ -689,8 +696,23 @@ export function createWindowHostControllerRuntime(options: {
                 now - lastReadAt >= MONI_OUTPUT_READ_TTL_MS));
           const live = shouldRead && row ? await readLiveMoniOutput(record, row) : null;
           if (shouldRead) moniOutputReadAt.set(record.taskId, now);
-          const lastOutput = live?.text || record.lastOutput || "";
-          const outputAt = live?.at ?? record.outputAt ?? 0;
+          if (live) {
+            moniLatestOutput.set(record.taskId, {
+              text: live.text,
+              messageAt: live.at,
+              readAt: now,
+            });
+          }
+          const cachedLive = moniLatestOutput.get(record.taskId);
+          // MCP 在最近一次实时读取之后又写了新回复时，以记录为准；否则保持同一个实时版本。
+          const recordIsNewer =
+            Boolean(record.lastOutput) && (record.outputAt ?? 0) > (cachedLive?.readAt ?? 0);
+          const lastOutput = recordIsNewer
+            ? record.lastOutput!
+            : cachedLive?.text || record.lastOutput || "";
+          const outputAt = recordIsNewer
+            ? (record.outputAt ?? 0)
+            : (cachedLive?.messageAt ?? record.outputAt ?? 0);
           if (!row) {
             return {
               sessionId: record.taskId,

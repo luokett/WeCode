@@ -55,7 +55,6 @@ function monitorBallBridge(): MonitorBallWindowBridge | undefined {
   return (window as unknown as { monitorBall?: MonitorBallWindowBridge }).monitorBall;
 }
 
-const AUTO_KEY = "wecode.monitor.auto";
 const QUIET_KEY = "wecode.monitor.quietMs";
 const POS_KEY = "wecode.monitor.ballPos";
 const MODEL_KEY = "wecode.monitor.model";
@@ -64,8 +63,6 @@ const MODEL_VERSION = "2";
 const TASK_KEY = "wecode.monitor.taskId";
 const TASK_WORKSPACE_KEY = "wecode.monitor.taskWorkspace";
 const TASK_IDS_KEY = "wecode.monitor.taskIds";
-const AUTO_MAX_PER_HOUR = 2;
-const AUTO_MIN_GAP_MS = 10 * 60_000;
 const BALL_SIZE = 44;
 
 function readDevPolicyConfig(): MonitorPolicyConfig | undefined {
@@ -425,15 +422,7 @@ export function MonitorBall({
   }, []);
 
   const [open, setOpen] = useState(false);
-  const [auto, setAuto] = useState(() => {
-    try {
-      return localStorage.getItem(AUTO_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
   const [log, setLog] = useState<MonitorLogEntry[]>([]);
-  const nudgedAtRef = useRef(new Map<string, number[]>());
 
   // ── 拖动：位置持久化，拖动结束不算点击 ─────────────────────────
   const [pos, setPos] = useState(readStoredPosition);
@@ -482,18 +471,6 @@ export function MonitorBall({
     },
     [],
   );
-
-  const toggleAuto = useCallback(() => {
-    setAuto((current) => {
-      const next = !current;
-      try {
-        localStorage.setItem(AUTO_KEY, next ? "1" : "0");
-      } catch {
-        // 忽略
-      }
-      return next;
-    });
-  }, []);
 
   const appendLog = useCallback((entry: MonitorLogEntry) => {
     setLog((current) => [entry, ...current].slice(0, 20));
@@ -778,12 +755,6 @@ export function MonitorBall({
   const desktopBall = monitorBallBridge();
   useEffect(() => {
     desktopBall?.pushState({
-      suggestions: suggestions.map((suggestion) => ({
-        sessionId: suggestion.sessionId,
-        ...(suggestion.title ? { title: suggestion.title } : {}),
-        evidence: suggestion.evidence,
-        nudgeText: suggestion.nudgeText,
-      })),
       sessions: sessionViews,
       archived: archivedSessions,
       moni: moniOverview,
@@ -792,7 +763,6 @@ export function MonitorBall({
       dispatchWarnings: orchestration.warnings,
       orchestration: orchestration.state,
       overview,
-      auto,
       models: modelOptions,
       model: monitorModel,
       theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
@@ -800,7 +770,6 @@ export function MonitorBall({
     });
   }, [
     archivedSessions,
-    auto,
     desktopBall,
     log,
     modelOptions,
@@ -812,27 +781,12 @@ export function MonitorBall({
     orchestration.warnings,
     overview,
     sessionViews,
-    suggestions,
   ]);
   useEffect(() => {
     if (!desktopBall) return;
     return desktopBall.onAction((action) => {
-      if (action.type === "toggle-auto") {
-        toggleAuto();
-        return;
-      }
       if (action.type === "set-model" && typeof action.value === "string") {
         chooseMonitorModel(action.value);
-        return;
-      }
-      if (action.type === "nudge-all") {
-        void (async () => {
-          let ok = 0;
-          for (const suggestion of suggestions) {
-            if (await nudge(suggestion, true)) ok += 1;
-          }
-          if (ok > 0) toast(`moni：已提醒 ${ok} 个会话`);
-        })();
         return;
       }
       if (action.type === "ask" && typeof action.text === "string" && action.text.trim().length > 0) {
@@ -862,43 +816,17 @@ export function MonitorBall({
         void openArchivedSession(action.sessionId);
         return;
       }
-      const target = suggestions.find((suggestion) => suggestion.sessionId === action.sessionId);
-      if (!target) return;
-      if (action.type === "nudge") manualNudge(target);
-      else if (action.type === "dismiss") dismiss(target);
-      else if (action.type === "open") onOpenSession?.(target.sessionId);
     });
   }, [
     askMoni,
     chooseMonitorModel,
     desktopBall,
-    dismiss,
-    manualNudge,
-    nudge,
     onOpenSession,
     openArchivedSession,
     orchestration.cancelOrchestration,
     orchestration.cancelPlan,
     orchestration.confirmDispatch,
-    suggestions,
-    toggleAuto,
   ]);
-
-  useEffect(() => {
-    if (!auto || !windowControllerService) return;
-    const now = Date.now();
-    for (const suggestion of suggestions) {
-      const history = (nudgedAtRef.current.get(suggestion.sessionId) ?? []).filter(
-        (at) => now - at < 60 * 60_000,
-      );
-      if (history.length >= AUTO_MAX_PER_HOUR) continue;
-      const last = history.at(-1);
-      if (last !== undefined && now - last < AUTO_MIN_GAP_MS) continue;
-      history.push(now);
-      nudgedAtRef.current.set(suggestion.sessionId, history);
-      void nudge(suggestion, false);
-    }
-  }, [auto, nudge, suggestions, windowControllerService]);
 
   const count = suggestions.length;
   if (desktopBall) return null;
@@ -934,14 +862,6 @@ export function MonitorBall({
                 会话 {overview.total} · 运行 {overview.running} · 等用户 {overview.waiting} · 中断 {overview.interrupted} · 出错 {overview.failed}
               </p>
             </div>
-            <button
-              type="button"
-              className={`ml-auto shrink-0 rounded-full px-2 py-0.5 text-ui-caption ${auto ? "bg-warning/20 text-warning" : "bg-surface-hover text-foreground-subtle"}`}
-              onClick={toggleAuto}
-              data-testid="monitor-auto-toggle"
-            >
-              {auto ? "自动督促：开" : "自动督促：关"}
-            </button>
             <Button type="button" variant="ghost" size="icon-xs" onClick={() => setOpen(false)} aria-label="关闭">
               <X />
             </Button>
@@ -1014,7 +934,7 @@ export function MonitorBall({
           </div>
 
           <div className="border-t border-border/70 px-3.5 py-1.5 text-ui-caption text-foreground-subtle">
-            只碰"中断/出错且无人等待"的会话 · 每会话每小时 ≤{AUTO_MAX_PER_HOUR} 次 · 拖动小球可移位
+            中断/出错且无人等待的会话会显示在这里 · 拖动小球可移位
           </div>
         </div>
       ) : null}

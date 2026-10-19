@@ -86,7 +86,6 @@ interface MonitorStateView {
   dispatchWarnings: string[];
   orchestration: OrchestrationView | null;
   overview: { total: number; running: number; waiting: number; interrupted: number; failed: number };
-  auto: boolean;
   models: { value: string; label: string }[];
   model: string;
   theme?: "dark" | "light";
@@ -122,7 +121,6 @@ let state: MonitorStateView = {
   dispatchWarnings: [],
   orchestration: null,
   overview: { total: 0, running: 0, waiting: 0, interrupted: 0, failed: 0 },
-  auto: false,
   models: [],
   model: "",
   log: [],
@@ -187,9 +185,6 @@ root.innerHTML = `
         </svg>
       </span>
       <span class="cap-controls">
-        <button class="auto" id="autoBtn" type="button" role="switch" aria-checked="false">
-          <span class="auto-dot"></span><span id="autoLabel">自动督促</span>
-        </button>
         <button class="close" id="closeBtn" type="button" aria-label="隐藏悬浮球" title="隐藏悬浮球">×</button>
       </span>
       <span class="chev" aria-hidden="true">
@@ -215,8 +210,6 @@ const moniEmptyEl = document.getElementById("moniEmpty")!;
 const moniLogHeadEl = document.getElementById("moniLogHead")!;
 const moniLogEl = document.getElementById("moniLog")!;
 const logEl = document.getElementById("log")!;
-const autoBtn = document.getElementById("autoBtn") as HTMLButtonElement;
-const autoLabel = document.getElementById("autoLabel")!;
 const modelSel = document.getElementById("modelSel") as HTMLSelectElement;
 
 function clock(at: number): string {
@@ -411,10 +404,6 @@ function render(): void {
   const pendingCount = moni?.sessions.filter((session) => session.pendingUser).length ?? 0;
   const failedCount = moni?.sessions.filter((session) => session.phase === "error").length ?? 0;
 
-  autoBtn.classList.toggle("on", state.auto);
-  autoBtn.setAttribute("aria-checked", String(state.auto));
-  autoLabel.textContent = "自动督促";
-
   const options = [`<option value="">跟随当前会话</option>`]
     .concat(
       state.models.map(
@@ -510,11 +499,6 @@ document.getElementById("body")!.addEventListener("click", (event) => {
         : undefined,
     });
   }
-});
-
-autoBtn.addEventListener("click", (event) => {
-  event.stopPropagation();
-  api?.action({ type: "toggle-auto" });
 });
 
 modelSel.addEventListener("click", (event) => event.stopPropagation());
