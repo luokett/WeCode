@@ -19,7 +19,6 @@ import {
   Keyboard,
   FileSearch,
   Wallet,
-  Users,
 } from "lucide-react";
 import { isSettingsSectionEnabled, type SettingsSectionId } from "@/lib/settingsNavigation.js";
 import type { Theme } from "@/useTheme.js";
@@ -75,13 +74,14 @@ const BASE_SETTINGS_SECTIONS: SettingsSectionDefinition[] = [
     titleId: "settings.accountBilling.title",
     groupId: "basics",
   },
-  {
-    // WeCode 自有：多账号免费额度管理器（见 REQUIREMENTS R2）
-    id: "accountVault",
-    icon: Users,
-    titleId: "settings.accountVault.title",
-    groupId: "basics",
-  },
+  // WeCode 自有：多账号免费额度管理器入口暂时收起（实现与文案保留，后续可能改造）。
+  // 恢复时把下面这段解注释即可。
+  // {
+  //   id: "accountVault",
+  //   icon: Users,
+  //   titleId: "settings.accountVault.title",
+  //   groupId: "basics",
+  // },
   {
     id: "modelProvider",
     icon: Package,

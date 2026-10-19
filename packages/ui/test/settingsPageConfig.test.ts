@@ -34,7 +34,7 @@ describe("settingsPageConfig", () => {
     ).toEqual([
       {
         id: "basics",
-        sections: ["general", "appearance", "modelProvider", "browser", "shortcuts"],
+        sections: ["general", "appearance", "accountBilling", "modelProvider", "browser", "shortcuts"],
       },
       {
         id: "agentCapabilities",
@@ -49,6 +49,7 @@ describe("settingsPageConfig", () => {
     expect(settingsSections.map((section) => section.id)).toEqual([
       "general",
       "appearance",
+      "accountBilling",
       "modelProvider",
       "memory",
       "subagents",
@@ -70,6 +71,7 @@ describe("settingsPageConfig", () => {
     expect(settingsSections.map((section) => section.id)).toEqual([
       "general",
       "appearance",
+      "accountBilling",
       "modelProvider",
       "memory",
       "subagents",
@@ -138,6 +140,7 @@ describe("settingsPageConfig", () => {
     expect(basics?.sections.map((section) => section.id)).toEqual([
       "general",
       "appearance",
+      "accountBilling",
       "modelProvider",
       "browser",
       "computerUse",
