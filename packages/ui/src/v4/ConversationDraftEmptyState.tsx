@@ -7,6 +7,7 @@
 import {
   type CSSProperties,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -210,7 +211,7 @@ export function ConversationDraftEmptyState({
           "-translate-x-1/2 -translate-y-1/2 text-foreground-subtlest",
         )}
       >
-        <PixelEmptyStateW className="h-full w-full" />
+        <PixelDissolveW className="h-full w-full" />
       </div>
       <p
         ref={greetingContainerRef}
@@ -240,78 +241,63 @@ export function ConversationDraftEmptyState({
   );
 }
 
-/** 主体轮廓：统一灰度，不做过多的内部渐变，保证一眼能看出是 W。 */
-const PIXEL_EMPTY_W_BODY = [
-  [0, 1, 3, 4],
-  [9, 1, 3, 4],
-  [0, 5, 4, 1],
-  [8, 5, 4, 1],
-  [0, 6, 5, 1],
-  [7, 6, 5, 1],
-  [0, 7, 12, 1],
-  [0, 8, 3, 1],
-  [4, 8, 4, 1],
-  [9, 8, 3, 1],
-  [0, 9, 3, 1],
-  [5, 9, 2, 1],
-  [9, 9, 3, 1],
-] as const;
+const EMPTY_STATE_W_PATH = "M2 2 L4.5 10 L6.5 4 L8.5 10 L11 2";
 
-/** 只在轮廓边缘散落 1px / 2px 颗粒，制造像素剥落感。 */
-const PIXEL_EMPTY_W_EDGE = [
-  [1, 0, 1, 1, 0.1],
-  [10, 0, 1, 1, 0.09],
-  [3, 0, 2, 1, 0.06],
-  [7, 0, 2, 1, 0.05],
-  [3, 4, 1, 1, 0.13],
-  [4, 5, 1, 1, 0.11],
-  [7, 5, 1, 1, 0.11],
-  [8, 4, 1, 1, 0.13],
-  [3, 9, 1, 1, 0.14],
-  [4, 10, 1, 1, 0.1],
-  [8, 9, 1, 1, 0.14],
-  [7, 10, 1, 1, 0.1],
-  [0, 0, 1, 1, 0.08],
-  [11, 1, 1, 1, 0.08],
-  [2, 10, 1, 1, 0.08],
-  [5, 10, 1, 1, 0.07],
-  [6, 10, 1, 1, 0.07],
-  [9, 10, 1, 1, 0.08],
-  [0, 10, 1, 1, 0.06],
-  [11, 10, 1, 1, 0.06],
-  [1, 11, 1, 1, 0.05],
-  [4, 11, 1, 1, 0.04],
-  [7, 11, 1, 1, 0.04],
-  [10, 11, 1, 1, 0.05],
-] as const;
-
-function PixelEmptyStateW({ className }: { className?: string }) {
+/** 主体保持平滑的品牌 W，下半身用细小的棋盘像素逐渐消逝。 */
+function PixelDissolveW({ className }: { className?: string }) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const clipId = `wecode-w-clip-${uid}`;
+  const ditherId = `wecode-w-dither-${uid}`;
+  const fadeId = `wecode-w-fade-${uid}`;
+  const maskId = `wecode-w-mask-${uid}`;
   return (
     <svg
       viewBox="0 0 12 12"
       className={cn(className, "text-foreground")}
-      shapeRendering="crispEdges"
-      fill="currentColor"
+      fill="none"
       aria-hidden="true"
       focusable="false"
       data-v4-draft-logo="pixel"
     >
-      <g fillOpacity={0.22}>
-        {PIXEL_EMPTY_W_BODY.map(([x, y, width, height], index) => (
-          <rect key={`body-${index}`} x={x} y={y} width={width} height={height} />
-        ))}
-      </g>
-      <g>
-        {PIXEL_EMPTY_W_EDGE.map(([x, y, width, height, opacity], index) => (
-          <rect
-            key={`edge-${index}`}
-            x={x}
-            y={y}
-            width={width}
-            height={height}
-            fillOpacity={opacity}
+      <defs>
+        <clipPath id={clipId}>
+          <path
+            d={EMPTY_STATE_W_PATH}
+            fill="none"
+            stroke="#fff"
+            strokeWidth={2.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
-        ))}
+        </clipPath>
+        <pattern id={ditherId} width="0.3" height="0.3" patternUnits="userSpaceOnUse">
+          <rect width="0.14" height="0.14" fill="currentColor" />
+        </pattern>
+        <linearGradient id={fadeId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0.3" stopColor="#fff" stopOpacity="0" />
+          <stop offset="1" stopColor="#fff" stopOpacity="1" />
+        </linearGradient>
+        <mask id={maskId}>
+          <rect width="12" height="12" fill={`url(#${fadeId})`} />
+        </mask>
+      </defs>
+      <path
+        d={EMPTY_STATE_W_PATH}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={0.2}
+      />
+      <g clipPath={`url(#${clipId})`} mask={`url(#${maskId})`} shapeRendering="crispEdges">
+        <rect width="12" height="12" fill={`url(#${ditherId})`} opacity={0.32} />
+      </g>
+      <g fill="currentColor" shapeRendering="crispEdges">
+        <rect x="4.2" y="10.8" width="0.16" height="0.16" fillOpacity=".1" />
+        <rect x="5.2" y="11.1" width="0.12" height="0.12" fillOpacity=".08" />
+        <rect x="7" y="11" width="0.14" height="0.14" fillOpacity=".08" />
+        <rect x="8" y="10.8" width="0.16" height="0.16" fillOpacity=".1" />
       </g>
     </svg>
   );

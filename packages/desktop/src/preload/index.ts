@@ -346,6 +346,8 @@ contextBridge.exposeInMainWorld("zcode", {
   log: (level: "info" | "warn" | "error", args: unknown[]) =>
     ipcRenderer.send(PlatformChannels.Log, { level, args }),
   /** 打开系统目录选择框，返回选中路径或 null */
+  /** moni 固定工作区绝对路径（启动时自愈入口用） */
+  getMoniWorkspacePath: (): Promise<string> => ipcRenderer.invoke("moni:workspace-path"),
   /** moni 桌面悬浮球显隐（侧栏 moni 标题旁的开关） */
   getMonitorBallVisible: (): Promise<boolean> =>
     ipcRenderer.invoke("monitor-ball:get-visible"),

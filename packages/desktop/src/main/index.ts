@@ -2564,6 +2564,12 @@ app.whenReady().then(async () => {
   logger.info("[startup] 创建主窗口");
   await primaryWindowCoordinator.ensurePrimaryWindow("app-ready");
 
+  // moni 工作区始终位于应用自己的 .wecode/workspace/moni；渲染层用它做固定入口自愈。
+  ipcMain.removeHandler("moni:workspace-path");
+  ipcMain.handle("moni:workspace-path", () =>
+    join(app.getPath("home"), ".wecode", "workspace", "moni"),
+  );
+
   // moni 桌面悬浮球：透明、无边框、始终置顶的独立窗口。
   // 它不启动 host/CLI；状态由主窗口渲染层 push，动作经 main 转发回主窗口执行。
   const monitorBall = createMonitorBallWindow({

@@ -542,6 +542,7 @@ function RootInner({
     countAllUnreadTasks(state.workspaces),
   );
   const addTab = useTabStore((state) => state.addTab);
+  const ensureWorkspaceTab = useTabStore((state) => state.ensureWorkspaceTab);
   const activateTabByPath = useTabStore((state) => state.activateTabByPath);
   const tabStoreApi = useTabStoreApi();
   const webRemoteControlFeatureEnabled = useWebRemoteControlFeatureEnabled();
@@ -799,6 +800,49 @@ function RootInner({
     restorePersistedSession,
     buildPersistPatch: buildPersistedTabPatch,
   });
+
+  // moni 是固定入口：即使历史上被移除，启动完成后也自动补回 moni 工作区。
+  const moniEnsuredRef = useRef(false);
+  useEffect(() => {
+    if (moniEnsuredRef.current || !hasCompletedFullRestore) return;
+    moniEnsuredRef.current = true;
+    void (async () => {
+      let moniPath = "";
+      try {
+        moniPath = (await platform.getMoniWorkspacePath?.())?.trim() ?? "";
+      } catch {
+        // 老版本平台没有这个能力时回退到路径推导。
+      }
+      if (!moniPath) {
+        const candidates = [
+          ...(appSettings?.lastWorkspaceSession ?? []).map((entry) => entry.workspacePath),
+          ...windowWorkspaceTabs.map((tab) => tab.workspacePath),
+          activeWorkspacePath,
+        ].filter((path): path is string => typeof path === "string" && path.length > 0);
+        const base = candidates.find((path) =>
+          /[\\/]\.wecode[\\/]workspace[\\/][^\\/]+$/i.test(path),
+        );
+        if (base) {
+          const separator = base.includes("\\") ? "\\" : "/";
+          moniPath = `${base.slice(0, base.lastIndexOf(separator))}${separator}moni`;
+        }
+      }
+      if (!moniPath) return;
+      const normalize = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "");
+      const target = normalize(moniPath);
+      if (windowWorkspaceTabs.some((tab) => normalize(tab.workspacePath) === target)) return;
+      // 用 ensureWorkspaceTab 而不是 handleSelectProject：只补入口，不抢当前焦点，
+      // 也不会因为另一个窗口已打开 moni 而把当前窗口留空。
+      ensureWorkspaceTab(moniPath);
+    })();
+  }, [
+    activeWorkspacePath,
+    appSettings,
+    ensureWorkspaceTab,
+    hasCompletedFullRestore,
+    platform,
+    windowWorkspaceTabs,
+  ]);
 
   useEffect(() => {
     if (!isDesktop || !hasCompletedFullRestore) return;

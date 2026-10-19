@@ -381,6 +381,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
   const tabs = useTabStore((state) => state.tabs);
   const activateTab = useTabStore((state) => state.activateTab);
   const closeTab = useTabStore((state) => state.closeTab);
+  const ensureWorkspaceTab = useTabStore((state) => state.ensureWorkspaceTab);
   const openSettingsTab = useTabStore((state) => state.openSettingsTab);
   const expandedWorkspacePaths = useTabStore((state) => state.expandedWorkspacePaths);
   const toggleWorkspaceExpanded = useTabStore((state) => state.toggleWorkspaceExpanded);
@@ -430,6 +431,48 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
     // 面板里的隐藏按钮也要让侧栏眼睛图标同步。
     return platform?.onMonitorBallVisibleChanged?.((value) => setMoniBallVisible(value));
   }, [canToggleMoniBall, platform]);
+  // moni 固定入口自愈：不依赖启动恢复是否完成，发现缺失就补 tab。
+  useEffect(() => {
+    let cancelled = false;
+    let timer = 0;
+    let cachedPath = "";
+    const ensureMoni = async () => {
+      if (!cachedPath) {
+        try {
+          cachedPath = (await platform?.getMoniWorkspacePath?.())?.trim() ?? "";
+        } catch {
+          // 老平台没有该能力时走 bridge 兜底。
+        }
+        if (!cachedPath) {
+          try {
+            const bridge = (
+              window as unknown as {
+                zcode?: { getMoniWorkspacePath?: () => Promise<string> };
+              }
+            ).zcode;
+            cachedPath = (await bridge?.getMoniWorkspacePath?.())?.trim() ?? "";
+          } catch {
+            // ignore
+          }
+        }
+      }
+      if (!cancelled && cachedPath) {
+        const normalize = (path: string) => path.replace(/\\/g, "/").replace(/\/+$/, "");
+        const target = normalize(cachedPath);
+        const hasMoni = workspaceTabs.some(
+          (tab) => normalize(tab.workspacePath) === target,
+        );
+        if (!hasMoni) ensureWorkspaceTab(cachedPath);
+      }
+      if (!cancelled) timer = window.setTimeout(ensureMoni, 5000);
+    };
+    timer = window.setTimeout(ensureMoni, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [ensureWorkspaceTab, platform, workspaceTabs]);
+
   const toggleMoniBall = useCallback(() => {
     setMoniBallVisible((current) => {
       const next = !current;

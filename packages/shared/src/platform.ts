@@ -661,6 +661,9 @@ export interface IPlatformService {
    */
   pluginSandbox?: PluginSandboxPlatformPort;
 
+  /** moni 固定工作区绝对路径；只有 Desktop 实现 */
+  getMoniWorkspacePath?(): Promise<string>;
+
   /** moni 桌面悬浮球是否显示；只有 Desktop 实现 */
   getMonitorBallVisible?(): Promise<boolean>;
 

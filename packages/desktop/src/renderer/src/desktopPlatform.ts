@@ -12,6 +12,8 @@ export function createDesktopPlatform(options: {
     pluginSandbox: createDesktopPluginSandboxPlatform(),
     createLocalMediaPreviewUrl: buildLocalMediaPreviewUrl,
     isLocalDevelopmentRuntime: options.isLocalDevelopmentRuntime,
+    getMoniWorkspacePath: () =>
+      window.zcode.getMoniWorkspacePath?.() ?? Promise.resolve(""),
     getMonitorBallVisible: () =>
       window.zcode.getMonitorBallVisible?.() ?? Promise.resolve(false),
     setMonitorBallVisible: (visible) =>
