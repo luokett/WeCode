@@ -167,3 +167,45 @@ it("过滤：清单到达后，网关没有的模型从 WeCode 分组里隐藏�
   expect(filtered.providers[0].models.map((m: { modelId: string }) => m.modelId)).toEqual(["混元3"]);
   expect(filtered.providers[1].models).toHaveLength(1);
 });
+
+it("首选落在网关未提供的模板模型时，回落到网关实际提供的首个模型", async () => {
+  const mod = await freshModule();
+  const view = {
+    providers: [
+      {
+        providerId: "p-wecode",
+        providerName: "WeCode",
+        models: [
+          {
+            modelId: "gpt-6-astra",
+            config: { optionSpecs: { reasoningLevel: { values: ["low"] } } },
+          },
+          {
+            modelId: "混元3",
+            config: { optionSpecs: { reasoningLevel: { values: ["low", "high"] } } },
+          },
+        ],
+      },
+      {
+        providerId: "p-other",
+        providerName: "DeepSeek",
+        models: [{ modelId: "deepseek-v4.1-flash" }],
+      },
+    ],
+    preferredSelection: {
+      providerId: "p-wecode",
+      modelId: "gpt-6-astra",
+      options: { reasoningLevel: "low" },
+    },
+  };
+  await mod.syncWeCodeGatewayModels({
+    zgateService: zgate(["混元3"]),
+    providerSettingsService: providerSettings([]) as never,
+  });
+  const filtered = mod.filterModelSelectionViewForWeCode(view);
+  expect(filtered.preferredSelection).toEqual({
+    providerId: "p-wecode",
+    modelId: "混元3",
+    options: { reasoningLevel: "high" },
+  });
+});

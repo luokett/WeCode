@@ -960,6 +960,12 @@ interface CreateZCodeAgentServiceOptions extends Omit<
   /** Desktop Host 请求 Main 登记 Agent 已授权的精确本地视频路径。 */
   authorizeLocalMediaPreviewPath?: (path: string) => Promise<string>;
   modelSelectionReadinessSource?: ModelSelectionReadinessSource;
+  /**
+   * 普通交互发送被接受后回传本次模型选择，供 Host 固化为全局默认。
+   * 没有这一步时，新工作区/新草稿只能按 Registry 顺序取首选；WeCode 常排第一，
+   * 用户切到其他 Provider 后，隐式请求仍会走 WeCode 并计费。
+   */
+  rememberAcceptedModelSelection?: (selection: ModelSelection) => void;
   readSubagentRuntimeConfig?: (workspace: {
     workspacePath: string;
     workspaceIdentity?: string;
@@ -5972,6 +5978,28 @@ export function createZCodeAgentService(
       // timeout/watchdog。放宽到审核领域 deadline 只会掩盖串行协议队列死锁。
       // duplicate 只证明 commandId 曾处理过，不证明其目标仍是当前 session 配置。
       // 旧 B 命令在用户已切 C 后重放时，不能借 duplicate 把派生缓存再改回 B。
+      // 普通发送的显式选择 = 用户当前真实意图，固化为全局默认，避免新草稿退回
+      // Registry 第一项（WeCode）后继续产生隐式计费。自动化/闲时派发与加速卡
+      // 执行身份都不代表常驻选择，不能写回默认。
+      if (
+        (ack.status === "accepted" || ack.status === "duplicate") &&
+        envelope.type === "sendText"
+      ) {
+        const payload = envelope.payload as {
+          modelSelection?: ModelSelection;
+          automationId?: string;
+          offPeakTaskId?: string;
+          modelExecution?: { selectionScope?: string };
+        };
+        if (
+          payload.modelSelection &&
+          !payload.automationId &&
+          !payload.offPeakTaskId &&
+          payload.modelExecution?.selectionScope !== "execution"
+        ) {
+          options?.rememberAcceptedModelSelection?.(payload.modelSelection);
+        }
+      }
       return ack;
     },
 

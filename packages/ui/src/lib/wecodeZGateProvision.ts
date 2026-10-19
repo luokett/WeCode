@@ -234,11 +234,51 @@ export async function syncWeCodeGatewayModels(params: {
 }
 
 /** 按网关清单过滤 ModelSelectionView 中 WeCode 供应商的模型（未同步到清单时原样返回）。 */
-export function filterModelSelectionViewForWeCode<T extends {
-  providers: readonly { providerName?: string | null; models: readonly { modelId: string }[] }[];
-}>(view: T): T {
+export function filterModelSelectionViewForWeCode<
+  T extends {
+    providers: readonly {
+      providerId: string;
+      providerName?: string | null;
+      models: readonly {
+        modelId: string;
+        config?: {
+          optionSpecs?: { reasoningLevel?: { values?: readonly string[] } };
+        };
+      }[];
+    }[];
+    preferredSelection?: {
+      providerId: string;
+      modelId: string;
+      options?: { reasoningLevel?: string };
+    };
+  },
+>(view: T): T {
   const ids = wecodeGatewayModelIdsCache;
   if (!ids) return view;
+  const wecode = view.providers.find(
+    (provider) => provider.providerName?.trim().toLowerCase() === "wecode",
+  );
+  // 首选模型也可能来自 WeCode 模板目录（例如网站不提供的 gpt-6-astra）。它被过滤后
+  // 菜单显示为空，但草稿仍会拿这个隐藏模型去发请求；这里同步把首选改写为网关实际
+  // 提供的首个模型，避免隐式请求打到一个不存在的模型上。
+  const preferred = view.preferredSelection;
+  const preferredHidden =
+    wecode !== undefined &&
+    preferred !== undefined &&
+    preferred.providerId === wecode.providerId &&
+    !ids.has(preferred.modelId);
+  const fallback = preferredHidden
+    ? wecode.models.find((model) => ids.has(model.modelId))
+    : undefined;
+  const fallbackLevel = fallback?.config?.optionSpecs?.reasoningLevel?.values?.at(-1);
+  const preferredSelection =
+    fallback && wecode
+      ? {
+          providerId: wecode.providerId,
+          modelId: fallback.modelId,
+          ...(fallbackLevel ? { options: { reasoningLevel: fallbackLevel } } : {}),
+        }
+      : preferred;
   return {
     ...view,
     providers: view.providers.map((provider) =>
@@ -246,5 +286,6 @@ export function filterModelSelectionViewForWeCode<T extends {
         ? { ...provider, models: provider.models.filter((model) => ids.has(model.modelId)) }
         : provider,
     ),
-  };
+    ...(preferredSelection ? { preferredSelection } : {}),
+  } as T;
 }

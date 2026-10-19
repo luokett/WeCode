@@ -362,6 +362,9 @@ describe("zcodeAgentService v4 conversation channel", () => {
       topicResourceExecutor?: NonNullable<
         Parameters<typeof createZCodeAgentService>[0]
       >["topicResourceExecutor"];
+      rememberAcceptedModelSelection?: NonNullable<
+        Parameters<typeof createZCodeAgentService>[0]
+      >["rememberAcceptedModelSelection"];
     } = {},
   ) {
     const workspacePath = mkdtempSync(join(tmpdir(), "zcode-agent-v4-"));
@@ -379,6 +382,7 @@ describe("zcodeAgentService v4 conversation channel", () => {
       topicResourceExecutor: options.topicResourceExecutor,
       channelReplyExecutor: options.channelReplyExecutor,
       authorizeLocalMediaPreviewPath: options.authorizeLocalMediaPreviewPath,
+      rememberAcceptedModelSelection: options.rememberAcceptedModelSelection,
       modelSelectionReadinessSource: {
         async getView() {
           return {
@@ -1297,6 +1301,63 @@ describe("zcodeAgentService v4 conversation channel", () => {
         subscriptionId: "sub-1",
         connectionId: subscribeRequest?.params.connectionId,
       });
+    } finally {
+      await service.disposeAllAndWait();
+    }
+  });
+
+  it("remembers accepted interactive model selection but not background/execution-only sends", async () => {
+    const remember = vi.fn();
+    const { service, workspacePath } = setupService({
+      rememberAcceptedModelSelection: remember,
+    });
+    const selection = {
+      providerId: "deepseek",
+      modelId: "deepseek-v4.1-flash",
+      options: { reasoningLevel: "high" },
+    };
+    try {
+      await service.sendConversationCommandV4({
+        workspacePath,
+        envelope: {
+          commandId: "cmd-model",
+          clientId: "client-1",
+          sessionId: "s1",
+          type: "sendText",
+          payload: { text: "hello", modelSelection: selection, mode: "build", planEnabled: false },
+          issuedAt: 1700000000000,
+        },
+      });
+      expect(remember).toHaveBeenCalledTimes(1);
+      expect(remember).toHaveBeenCalledWith(selection);
+
+      await service.sendConversationCommandV4({
+        workspacePath,
+        envelope: {
+          commandId: "cmd-automation",
+          clientId: "client-1",
+          sessionId: "s1",
+          type: "sendText",
+          payload: { text: "cron", modelSelection: selection, automationId: "auto-1" },
+          issuedAt: 1700000000000,
+        },
+      });
+      await service.sendConversationCommandV4({
+        workspacePath,
+        envelope: {
+          commandId: "cmd-card",
+          clientId: "client-1",
+          sessionId: "s1",
+          type: "sendText",
+          payload: {
+            text: "accelerated",
+            modelSelection: selection,
+            modelExecution: { selectionScope: "execution" },
+          },
+          issuedAt: 1700000000000,
+        },
+      });
+      expect(remember).toHaveBeenCalledTimes(1);
     } finally {
       await service.disposeAllAndWait();
     }

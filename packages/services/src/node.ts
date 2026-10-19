@@ -1,6 +1,10 @@
 import { IGenUiService } from "./gen-ui/contract.js";
 import { createGenUiService } from "./gen-ui/node.js";
-import { channelReplyHostRequestSchema, channelReplyResultSchema } from "@zcode/shared";
+import {
+  channelReplyHostRequestSchema,
+  channelReplyResultSchema,
+  type ModelSelection,
+} from "@zcode/shared";
 /* eslint-disable max-lines -- host process 服务注册和启动装配需要集中维护，拆散后会更难追踪依赖注入顺序 */
 // Node.js service implementations — NOT safe to import in browser code
 import { randomBytes } from "node:crypto";
@@ -1997,12 +2001,34 @@ export function createLocalServices(options: {
           resolveOffPeakClientConfig: () => codingPlanSubscriptionService.getOffPeakClientConfig(),
           resolveOffPeakTaskService: () => offPeakTaskServiceForAgent,
         };
+  // 全局默认选择只记「用户最后一次普通发送」的模型。没有它时 preferredSelection 只能按
+  // Registry 顺序取第一项（WeCode 常排第一），用户切到其他 Provider 后新工作区/新草稿
+  // 仍会退回 WeCode，标题、提交信息等隐式请求也会继续向 WeCode 计费。
+  const modelSelectionDefaultLog = createServiceLogger("model-selection-default");
+  let lastRememberedModelSelectionKey: string | null = null;
+  const rememberAcceptedModelSelection = (selection: ModelSelection): void => {
+    const key = JSON.stringify([
+      selection.providerId,
+      selection.modelId,
+      selection.options?.reasoningLevel ?? null,
+    ]);
+    if (key === lastRememberedModelSelectionKey) return;
+    lastRememberedModelSelectionKey = key;
+    void modelSelectionConfiguredDefaultSource.saveConfiguredDefault(selection).catch((error) => {
+      modelSelectionDefaultLog.warn(undefined, "保存默认模型失败", {
+        error: error instanceof Error ? error.message : String(error),
+        modelId: selection.modelId,
+        providerId: selection.providerId,
+      });
+    });
+  };
   const zcodeAgentService = createZCodeAgentService({
     ...(agentAccountProviderConfigSource
       ? { accountProviderConfigSource: agentAccountProviderConfigSource }
       : {}),
     accountRequestAuthService,
     ...(modelSelectionReadinessSource ? { modelSelectionReadinessSource } : {}),
+    rememberAcceptedModelSelection,
     authorizeLocalMediaPreviewPath: options?.authorizeLocalMediaPreviewPath,
     ...offPeakToolWiring,
     // 动态工作流灰度：与 Off-Peak 不同，

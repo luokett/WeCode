@@ -35,6 +35,7 @@ import {
   type V4ComposerDraft,
 } from "@/v4/composer/composerDraftStore.js";
 import { resolveAppFollowupMode } from "@/v4/composer/followupModeSettings.js";
+import { filterModelSelectionViewForWeCode } from "@/lib/wecodeZGateProvision.js";
 import { logger } from "@/logger.js";
 import { useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 
@@ -158,7 +159,14 @@ export function useDraftConfigControl(params: {
     // mode 是已初始化标记：历史恢复给出的空选择也是确定结果，后续 Snapshot 不得填满。
     draft =
       initializeAsNewTask && modelSelectionView
-        ? initializeNewTaskDraft(draft, workspacePath, workspaceIdentity, modelSelectionView)
+        ? initializeNewTaskDraft(
+            draft,
+            workspacePath,
+            workspaceIdentity,
+            // 新草稿的首选也按网关清单过滤：否则网站没提供的模板模型（如 gpt-6-astra）
+            // 会作为隐藏默认值被首发请求带出去。
+            filterModelSelectionViewForWeCode(modelSelectionView),
+          )
         : {
             ...draft,
             mode: mode.success && mode.data !== "plan" ? mode.data : "build",
