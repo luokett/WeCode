@@ -940,6 +940,44 @@
       .log-entry time {
         letter-spacing: 0.02em;
       }
+
+      /* 更强的像素细节：面板角标、面板点阵、卡片斜面、等宽品牌字。 */
+      .panel::before,
+      .panel::after {
+        content: "";
+        position: absolute;
+        width: 3px;
+        height: 3px;
+        background: rgba(255, 255, 255, 0.26);
+        pointer-events: none;
+        z-index: 2;
+      }
+      .panel::before {
+        top: 2px;
+        left: 2px;
+      }
+      .panel::after {
+        right: 2px;
+        bottom: 2px;
+      }
+      .body {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Ccircle cx='1' cy='1' r='.5' fill='%23ffffff' fill-opacity='.04'/%3E%3C/svg%3E");
+        background-size: 8px 8px;
+      }
+      .moni-card {
+        box-shadow:
+          2px 2px 0 rgba(0, 0, 0, 0.45),
+          inset 1px 1px 0 rgba(255, 255, 255, 0.04);
+      }
+      .dot,
+      .ms-dot {
+        width: 6px;
+        height: 6px;
+      }
+      .label {
+        font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+        letter-spacing: 0.04em;
+      }
     </style>
   </head>
   <body>

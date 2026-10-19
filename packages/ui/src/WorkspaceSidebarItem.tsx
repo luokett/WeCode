@@ -47,7 +47,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip.js";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
-import { ZCodeAboutLogo } from "@/components/ui/ZCodeAboutLogo.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import {
   buildWorkspaceSessionKey,
@@ -102,6 +101,37 @@ const EMPTY_PINNED_TASKS: ZCodeTaskMeta[] = [];
 function isHomeWorkspacePath(path: string): boolean {
   const normalizedPath = path.replace(/\\/g, "/").replace(/\/+$/, "");
   return /^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\/Users\/[^/]+)$/.test(normalizedPath);
+}
+
+const PIXEL_W_ROWS = [
+  "1000001",
+  "1000001",
+  "1000001",
+  "1001001",
+  "1001001",
+  "1010101",
+  "1100011",
+] as const;
+
+/** moni 的像素 W：比应用图标的丝带 W 更硬、更小尺寸也清晰。 */
+function PixelW({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 7 7"
+      className={className}
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {PIXEL_W_ROWS.flatMap((row, y) =>
+        [...row].map((cell, x) =>
+          cell === "1" ? (
+            <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill="currentColor" />
+          ) : null,
+        ),
+      )}
+    </svg>
+  );
 }
 
 type SshRemoteTarget = Extract<NonNullable<WorkspaceTabState["remoteTarget"]>, { kind: "ssh" }>;
@@ -733,9 +763,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   }, [remoteWorkspaceError]);
   const renderWorkspaceIcon = () => {
     if (variant === "moni") {
-      return (
-        <ZCodeAboutLogo className="h-4 w-4 object-contain invert dark:invert-0" />
-      );
+      return <PixelW className="h-4 w-4 text-foreground" />;
     }
     // workspace 行之前在 hover/展开时会把目录图标切成箭头，
     // 视觉上会多出一层“树形展开控件”的暗示；当前交互只需要保留项目图标本身，
@@ -768,7 +796,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
         className={cn(
           "min-w-0 truncate text-ui-base",
           variant === "moni"
-            ? "font-medium text-foreground"
+            ? "wecode-pixel-label font-medium text-foreground"
             : "text-foreground-subtle",
         )}
       >

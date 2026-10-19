@@ -5,50 +5,70 @@
  * 仅在桌面根节点带 .wecode-pixel 时生效，方便随时回退。
  */
 
+@font-face {
+  font-family: "WeCode Pixel";
+  src: url("./assets/fonts/silkscreen-400.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "WeCode Pixel";
+  src: url("./assets/fonts/silkscreen-700.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
+
+html.wecode-pixel {
+  --font-pixel: "WeCode Pixel", var(--font-mono), monospace;
+}
+
 html.wecode-pixel.theme-zai-dark {
-  --color-background: #0b0b0b;
-  --color-background-win-alt: #141414;
-  --color-background-alt: color-mix(in oklab, #141414 60%, transparent);
-  --color-header: #0f0f0f;
-  --color-panel: #111111;
-  --color-sidebar: #090909;
-  --color-card: #171717;
-  --color-card-selected: #202020;
-  --color-popover: #181818;
-  --color-popover-header: #111111;
-  --color-input: #141414;
-  --color-surface: rgba(255, 255, 255, 0.045);
-  --color-surface-hover: rgba(255, 255, 255, 0.08);
-  --color-hover: rgba(255, 255, 255, 0.045);
-  --color-selected: rgba(255, 255, 255, 0.09);
-  --color-border: rgba(255, 255, 255, 0.11);
-  --color-border-hover: rgba(255, 255, 255, 0.18);
-  --color-foreground: #e6e6e6;
-  --color-foreground-subtle: rgba(230, 230, 230, 0.58);
-  --color-foreground-subtlest: rgba(230, 230, 230, 0.35);
-  --color-brand: #f2f2f2;
-  --color-primary: #e6e6e6;
-  --color-primary-foreground: #0b0b0b;
-  --color-secondary: #1d1d1d;
-  --color-accent: #1b1b1b;
-  --color-tab: #101010;
-  --color-tab-active: #181818;
-  --color-menu: #181818;
-  --color-menu-hover: #202020;
-  --color-toast: #181818;
-  --color-tooltip: #181818;
-  --color-tooltip-foreground: #e6e6e6;
-  --color-tooltip-tag: #242424;
-  --color-tooltip-tag-foreground: #b9b9b9;
-  --color-tag: #1f1f1f;
+  --color-background: #101010;
+  --color-background-win-alt: #171717;
+  --color-background-alt: color-mix(in oklab, #171717 60%, transparent);
+  --color-header: #131313;
+  --color-panel: #151515;
+  --color-sidebar: #0b0b0b;
+  --color-card: #1b1b1b;
+  --color-card-selected: #232323;
+  --color-popover: #1b1b1b;
+  --color-popover-header: #151515;
+  --color-input: #171717;
+  --color-surface: rgba(255, 255, 255, 0.05);
+  --color-surface-hover: rgba(255, 255, 255, 0.09);
+  --color-hover: rgba(255, 255, 255, 0.05);
+  --color-selected: rgba(255, 255, 255, 0.1);
+  --color-border: rgba(255, 255, 255, 0.12);
+  --color-border-hover: rgba(255, 255, 255, 0.2);
+  --color-foreground: #e8e8e8;
+  --color-foreground-subtle: rgba(232, 232, 232, 0.6);
+  --color-foreground-subtlest: rgba(232, 232, 232, 0.38);
+  --color-brand: #f4f4f4;
+  --color-primary: #e8e8e8;
+  --color-primary-foreground: #101010;
+  --color-secondary: #202020;
+  --color-accent: #1d1d1d;
+  --color-tab: #131313;
+  --color-tab-active: #1d1d1d;
+  --color-menu: #1b1b1b;
+  --color-menu-hover: #242424;
+  --color-toast: #1b1b1b;
+  --color-tooltip: #1b1b1b;
+  --color-tooltip-foreground: #e8e8e8;
+  --color-tooltip-tag: #282828;
+  --color-tooltip-tag-foreground: #bdbdbd;
+  --color-tag: #232323;
   /* 轨迹/工具色统一收成灰阶，只靠明度区分。 */
-  --color-trajectory-user: #d8d8d8;
-  --color-trajectory-assistant: #bdbdbd;
-  --color-trajectory-reasoning: #8f8f8f;
-  --color-trajectory-tool-call: #a8a8a8;
-  --color-trajectory-tool-result: #7f7f7f;
-  --color-idle-task: #9a9a9a;
-  --color-idle-task-surface: rgba(255, 255, 255, 0.06);
+  --color-trajectory-user: #dedede;
+  --color-trajectory-assistant: #c4c4c4;
+  --color-trajectory-reasoning: #969696;
+  --color-trajectory-tool-call: #b0b0b0;
+  --color-trajectory-tool-result: #858585;
+  --color-idle-task: #a0a0a0;
+  --color-idle-task-surface: rgba(255, 255, 255, 0.07);
 }
 
 /* 方圆角：保留 rounded-full 给头像/胶囊，其余收到 1–5px。 */
@@ -74,7 +94,7 @@ html.wecode-pixel .rounded-3xl {
 /* 侧栏：更深的底、点阵纹理、等宽分区标题。 */
 html.wecode-pixel #sidebar {
   background-color: var(--color-sidebar);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Ccircle cx='1' cy='1' r='.5' fill='%23ffffff' fill-opacity='.055'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Ccircle cx='1' cy='1' r='.5' fill='%23ffffff' fill-opacity='.09'/%3E%3C/svg%3E");
   background-size: 8px 8px;
   border-right: 1px solid var(--color-border);
 }
@@ -82,31 +102,91 @@ html.wecode-pixel #sidebar [data-testid^="workspace-item"] {
   border-radius: 2px;
 }
 html.wecode-pixel .wecode-section-title {
-  font-family: var(--font-mono);
+  font-family: var(--font-pixel);
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+html.wecode-pixel .wecode-pixel-label {
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+}
 html.wecode-pixel #sidebar [data-testid="moni-workspace-section"] [data-testid^="workspace-item"] {
   border-radius: 2px;
-  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.55);
+  box-shadow:
+    2px 2px 0 rgba(0, 0, 0, 0.6),
+    inset 1px 1px 0 rgba(255, 255, 255, 0.07),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.5);
+}
+html.wecode-pixel #sidebar [data-testid="moni-workspace-section"] li {
+  position: relative;
+}
+html.wecode-pixel #sidebar [data-testid="moni-workspace-section"] li::before,
+html.wecode-pixel #sidebar [data-testid="moni-workspace-section"] li::after {
+  content: "";
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.32);
+  pointer-events: none;
+}
+html.wecode-pixel #sidebar [data-testid="moni-workspace-section"] li::before {
+  top: 2px;
+  left: 2px;
+}
+html.wecode-pixel #sidebar [data-testid="moni-workspace-section"] li::after {
+  right: 2px;
+  bottom: 2px;
 }
 
-/* 输入框：方正外壳 + 硬阴影 + 白底黑箭头。 */
+/* 主聊天背景：极淡的像素点阵，只在内容空白处可见。 */
+html.wecode-pixel main.bg-background {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Ccircle cx='1' cy='1' r='.5' fill='%23ffffff' fill-opacity='.045'/%3E%3C/svg%3E");
+  background-size: 8px 8px;
+}
+
+/* 输入框：方正外壳 + 硬阴影 + 像素角标 + 斜面高光。 */
 html.wecode-pixel form:has([data-testid="chat-input"]) > div {
   border-radius: 3px;
   border-color: var(--color-border);
-  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.55);
+  box-shadow:
+    3px 3px 0 rgba(0, 0, 0, 0.55),
+    inset 1px 1px 0 rgba(255, 255, 255, 0.06),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.5);
+}
+html.wecode-pixel form:has([data-testid="chat-input"]) > div::before,
+html.wecode-pixel form:has([data-testid="chat-input"]) > div::after {
+  content: "";
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.28);
+  pointer-events: none;
+}
+html.wecode-pixel form:has([data-testid="chat-input"]) > div::before {
+  top: 2px;
+  left: 2px;
+}
+html.wecode-pixel form:has([data-testid="chat-input"]) > div::after {
+  right: 2px;
+  bottom: 2px;
 }
 html.wecode-pixel form:has([data-testid="chat-input"]) button[type="submit"] {
   border-radius: 2px;
+  box-shadow:
+    2px 2px 0 rgba(0, 0, 0, 0.55),
+    inset 1px 1px 0 rgba(255, 255, 255, 0.5);
 }
 
 /* 代码块：1px 硬边、像素投影、头部细线。 */
 html.wecode-pixel [data-language] {
   border: 1px solid var(--color-border);
   border-radius: 3px !important;
-  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.5);
+  box-shadow:
+    3px 3px 0 rgba(0, 0, 0, 0.5),
+    inset 1px 1px 0 rgba(255, 255, 255, 0.05);
 }
 html.wecode-pixel [data-language] > div:first-child {
   border-bottom: 1px solid var(--color-border);
@@ -117,6 +197,36 @@ html.wecode-pixel .is-user > div {
   border: 1px solid var(--color-border);
   border-radius: 2px !important;
   background: var(--color-card) !important;
+}
+
+/* 状态灯统一灰阶、方块化；只有错误保留红色。 */
+html.wecode-pixel [data-workspace-unread-indicator] {
+  border-radius: 1px;
+  background-color: #d0d0d0 !important;
+}
+html.wecode-pixel .bg-sky-500,
+html.wecode-pixel .dark\:bg-sky-400 {
+  background-color: #d0d0d0 !important;
+}
+html.wecode-pixel .bg-success.rounded-full {
+  background-color: #c8c8c8 !important;
+}
+html.wecode-pixel .animate-pulse.bg-warning {
+  background-color: #e6e6e6 !important;
+}
+
+/* 滚动条也做成方角。 */
+html.wecode-pixel ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+html.wecode-pixel ::-webkit-scrollbar-thumb {
+  border-radius: 0;
+  background: #2a2a2a;
+  border: 1px solid #0b0b0b;
+}
+html.wecode-pixel ::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 /* 浮层/弹窗统一硬边，避免大面积柔光。 */
