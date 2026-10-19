@@ -9,7 +9,7 @@ import type {
 } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TID_CHAT_SEND_BUTTON } from "@zcode/shared";
-import { ArrowUpIcon, Hand, XIcon } from "lucide-react";
+import { Hand, XIcon } from "lucide-react";
 import { ControlHintTooltip } from "@/ControlHintTooltip.js";
 import { Button } from "@/components/ui/button.js";
 import { Spinner } from "@/components/ui/spinner.js";
@@ -36,6 +36,35 @@ function runAfterFrame(callback: () => void) {
     return;
   }
   callback();
+}
+
+const PIXEL_ARROW_ROWS = [
+  "0001000",
+  "0011100",
+  "0111110",
+  "0001000",
+  "0001000",
+  "0001000",
+  "0001000",
+] as const;
+
+function PixelArrowUp({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 7 7"
+      className={className}
+      shapeRendering="crispEdges"
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {PIXEL_ARROW_ROWS.flatMap((row, y) =>
+        [...row].map((cell, x) =>
+          cell === "1" ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} /> : null,
+        ),
+      )}
+    </svg>
+  );
 }
 
 export function ChatPromptEditor({
@@ -458,7 +487,7 @@ export function ChatPromptEditor({
                   aria-label={submitLabel}
                   className="gap-1 rounded-lg bg-brand text-ui-base text-foreground-inverse hover:bg-brand/80"
                 >
-                  {submitting ? <Spinner className="size-4" /> : <ArrowUpIcon className="size-4" />}
+                  {submitting ? <Spinner className="size-4" /> : <PixelArrowUp className="size-4" />}
                   <span className="sr-only">{submitLabel}</span>
                 </Button>
               </ControlHintTooltip>

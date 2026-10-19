@@ -15,8 +15,6 @@ import {
   Cloud,
   CopyIcon,
   Ellipsis,
-  Folder,
-  FolderOpen,
   House,
   InfoIcon,
   ListTree,
@@ -128,6 +126,46 @@ function PixelW({ className }: { className?: string }) {
           cell === "1" ? (
             <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill="currentColor" />
           ) : null,
+        ),
+      )}
+    </svg>
+  );
+}
+
+const PIXEL_FOLDER_ROWS = [
+  "11100000",
+  "11111110",
+  "11111111",
+  "11111111",
+  "11111111",
+  "11111111",
+  "11111111",
+] as const;
+
+const PIXEL_FOLDER_OPEN_ROWS = [
+  "11100000",
+  "11111110",
+  "11111111",
+  "11111111",
+  "11111111",
+  "11111110",
+  "01111100",
+] as const;
+
+function PixelFolder({ open, className }: { open: boolean; className?: string }) {
+  const rows = open ? PIXEL_FOLDER_OPEN_ROWS : PIXEL_FOLDER_ROWS;
+  return (
+    <svg
+      viewBox="0 0 8 7"
+      className={className}
+      shapeRendering="crispEdges"
+      fill="currentColor"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {rows.flatMap((row, y) =>
+        [...row].map((cell, x) =>
+          cell === "1" ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} /> : null,
         ),
       )}
     </svg>
@@ -774,7 +812,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       ) : isHomeWorkspace ? (
         <House className="h-4 w-4 text-foreground-subtle" />
       ) : (
-        <FolderOpen className="h-4 w-4 text-foreground-subtle" />
+        <PixelFolder open className="h-4 w-4 text-foreground-subtle" />
       );
     }
 
@@ -783,7 +821,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     ) : isHomeWorkspace ? (
       <House className="h-4 w-4 text-foreground-subtle" />
     ) : (
-      <Folder className="h-4 w-4 text-foreground-subtle" />
+      <PixelFolder open={false} className="h-4 w-4 text-foreground-subtle" />
     );
   };
 

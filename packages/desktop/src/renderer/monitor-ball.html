@@ -978,6 +978,25 @@
         font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
         letter-spacing: 0.04em;
       }
+
+      /* 方块加载：像素风不用圆形转圈。 */
+      .mc-spinner {
+        width: 8px;
+        height: 8px;
+        border: 0;
+        border-radius: 0;
+        background: var(--text);
+        animation: mc-pixel-blink 0.9s steps(2, end) infinite;
+      }
+      @keyframes mc-pixel-blink {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.2;
+        }
+      }
     </style>
   </head>
   <body>
