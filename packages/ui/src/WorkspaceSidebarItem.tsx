@@ -131,24 +131,26 @@ function PixelW({ className }: { className?: string }) {
   );
 }
 
+// 1 = 实心外轮廓，2 = 半透明内衬。保留像素块，但用“描边 + 内衬”代替原来的实心色块，
+// 让 16px 下也能看出文件夹的层次。
 const PIXEL_FOLDER_ROWS = [
-  "11100000",
+  "11110000",
   "11111110",
-  "11111111",
-  "11111111",
-  "11111111",
-  "11111111",
+  "10000001",
+  "10222201",
+  "10222201",
+  "10222201",
   "11111111",
 ] as const;
 
 const PIXEL_FOLDER_OPEN_ROWS = [
-  "11100000",
+  "11110000",
   "11111110",
-  "11111111",
-  "11111111",
-  "11111111",
-  "11111110",
-  "01111100",
+  "10000001",
+  "10222201",
+  "10222201",
+  "01111110",
+  "00111100",
 ] as const;
 
 function PixelFolder({ open, className }: { open: boolean; className?: string }) {
@@ -164,7 +166,16 @@ function PixelFolder({ open, className }: { open: boolean; className?: string })
     >
       {rows.flatMap((row, y) =>
         [...row].map((cell, x) =>
-          cell === "1" ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} /> : null,
+          cell === "1" || cell === "2" ? (
+            <rect
+              key={`${x}-${y}`}
+              x={x}
+              y={y}
+              width={1}
+              height={1}
+              fillOpacity={cell === "2" ? 0.42 : 1}
+            />
+          ) : null,
         ),
       )}
     </svg>
@@ -202,6 +213,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
   tab,
   isActiveWorkspace,
   isExpanded,
+  activateTab,
   closeTab,
   toggleWorkspaceExpanded,
   onSelectTask,
@@ -378,6 +390,10 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       // 这里把职责拆开：展开时只走草稿导航；收起时只做 toggle，避免两条状态更新互相抵消。
       if (nextOpen) {
         if (!isExpanded) {
+          // moni 的展开态是侧栏本地 state（moniExpanded），不走项目 workspace 的
+          // expandedWorkspacePaths；只调用 onStartDraftInWorkspace 不会把它置回 true，
+          // 于是表现为“能收起、展不开”。这里先显式展开 moni 分组。
+          if (variant === "moni") toggleWorkspaceExpanded(tab.workspacePath);
           // workspace 行表达“打开这个 workspace”，不是恢复它上次选中的 session。
           // 统一走上层草稿导航事务，让 workspace identity、group/pane 清理和 draft 聚焦一起收口。
           onStartDraftInWorkspace(tab.workspacePath, tab.workspaceIdentity);
@@ -393,6 +409,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       tab.workspaceIdentity,
       tab.workspacePath,
       toggleWorkspaceExpanded,
+      variant,
     ],
   );
 
@@ -928,6 +945,12 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                     "hover:bg-transparent aria-expanded:bg-transparent",
                   sortableBindings && "cursor-grab active:cursor-grabbing",
                 )}
+                onClick={() => {
+                  // moni 固定入口过去只展开/收起任务列表；用户点它时若 moni 工作区
+                  // 不是当前 tab，看起来就像“没反应”。这里同时激活 moni tab，
+                  // 让点击一定落到 moni 会话上。
+                  if (variant === "moni") activateTab(tab.id);
+                }}
                 onMouseEnter={() => setWorkspaceRowHovered(true)}
                 onMouseLeave={() => setWorkspaceRowHovered(false)}
                 onFocusCapture={() => setWorkspaceRowFocusWithin(true)}

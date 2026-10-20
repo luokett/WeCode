@@ -31,9 +31,8 @@ const PANEL_TOP = CAPSULE_TOP + CAPSULE_HEIGHT; // 44
 const COLLAPSED_HEIGHT = CAPSULE_TOP + CAPSULE_HEIGHT + 12; // 56
 const EXPANDED_HEIGHT = PANEL_TOP + PANEL_HEIGHT + 10; // 594
 const WINDOW_PAD = INSET * 2;
-const DEFAULT_CONTENT_WIDTH = 400;
-/** 收起态胶囊的内容宽度：比面板窄，悬浮时不占太长一条。 */
-const COLLAPSED_CONTENT_WIDTH = 264;
+const DEFAULT_CONTENT_WIDTH = 360;
+// 收起态胶囊宽度由 monitor-ball.html 的 CSS 控制在 264px（窗口本身保持面板宽度）。
 const MIN_CONTENT_WIDTH = 300;
 const MAX_CONTENT_WIDTH = 560;
 const CHANNELS = {
@@ -134,11 +133,10 @@ export function createMonitorBallWindow(
 ): MonitorBallWindowHandle {
   ensureMoniWorkspace();
   const stored = readStoredPosition();
-  let panelContentWidth = Math.min(
-    Math.max(MIN_CONTENT_WIDTH, stored?.width ?? DEFAULT_CONTENT_WIDTH),
-    MAX_CONTENT_WIDTH,
-  );
-  const collapsedWindowWidth = COLLAPSED_CONTENT_WIDTH + WINDOW_PAD;
+  // 宽度固定为 360：展开/收起只改高度，窗口不再在点击时左右变宽或横向跳动。
+  // 旧版本存下来的 400 宽会让收起胶囊被撑长，这里不再从存储恢复宽度。
+  let panelContentWidth = DEFAULT_CONTENT_WIDTH;
+  const collapsedWindowWidth = panelContentWidth + WINDOW_PAD;
   const initialWindowWidth = collapsedWindowWidth;
   const defaultX = Math.round(deps.workArea.x + (deps.workArea.width - initialWindowWidth) / 2);
   const defaultY = deps.workArea.y + 4;
@@ -392,9 +390,8 @@ export function createMonitorBallWindow(
       win.setFocusable(true);
     }
     expanded = next;
-    const width = expanded
-      ? panelContentWidth + WINDOW_PAD
-      : COLLAPSED_CONTENT_WIDTH + WINDOW_PAD;
+    // 宽度恒定，只切换高度；避免用户点一下面板就横向变宽。
+    const width = panelContentWidth + WINDOW_PAD;
     const centerX = bounds.x + bounds.width / 2;
     const targetY =
       !expanded && !draggedWhileExpanded && expandAnchorY !== null ? expandAnchorY : bounds.y;

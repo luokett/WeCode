@@ -853,8 +853,21 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
         : null,
     [moniWorkspaceTab],
   );
+  // moni 被从项目区抽出来后不再属于 projectWorkspaceTabs，而 workspaceTaskLists
+  // 只覆盖项目 tab，导致 moni 分组永远查不到任务。这里改用覆盖全部 tab 的
+  // monitorTaskLists（它本来就用于监控条，包含 moni）来取 moni 的任务分组。
+  const monitorTaskGroupByKey = useMemo(
+    () =>
+      new Map(
+        monitorTaskLists.groups.map((group) => [
+          buildTaskWorkspaceKey(group.workspacePath, group.workspaceIdentity),
+          group,
+        ]),
+      ),
+    [monitorTaskLists.groups],
+  );
   const moniTaskGroup = moniWorkspaceKey
-    ? workspaceTaskGroupByKey.get(moniWorkspaceKey)
+    ? monitorTaskGroupByKey.get(moniWorkspaceKey)
     : undefined;
   const handleShowMoreWorkspaceTasks = useCallback((workspaceKey: string) => {
     setWorkspaceTaskVisibleLimitByKey((current) =>
@@ -1726,7 +1739,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebarComponent({
                     taskItems={moniTaskGroup?.items ?? EMPTY_WORKSPACE_TASK_ITEMS}
                     taskListLoading={
                       moniWorkspaceKey
-                        ? (workspaceTaskLists.loadingByWorkspaceKey[moniWorkspaceKey] ?? false)
+                        ? (monitorTaskLists.loadingByWorkspaceKey[moniWorkspaceKey] ?? false)
                         : false
                     }
                     taskListHasMore={moniTaskGroup?.hasMore ?? false}
