@@ -358,6 +358,7 @@ import {
   type ZCodeProtocolClient,
 } from "./zcodeProtocolClient.js";
 import { getDataBaseDir } from "../paths.js";
+import { isMoniWorkspacePath } from "../orchestrator/orchestratorMcp.js";
 import { joinZCodeDataRoot } from "@zcode/shared";
 import {
   collectBrowserAmbientContext,
@@ -5947,12 +5948,22 @@ export function createZCodeAgentService(
       }
       if (envelope.type === "sendText" && envelope.sessionId) {
         const sessionId = envelope.sessionId;
+        const parsedPayload = commandPayloadSchemas.sendText.parse(envelope.payload);
         const payload = {
-          ...commandPayloadSchemas.sendText.parse(envelope.payload),
+          ...parsedPayload,
           inputOrigin:
             commandClientMode === "web-remote-replayable"
               ? ("mobile" as const)
               : ("desktop" as const),
+          // moni 工作区的每一轮都从工具面隐藏 Agent：无论从面板、侧栏还是手机发送，
+          // 都不能再起子智能体。保留调用方已有 denylist。
+          ...(isMoniWorkspacePath(params.workspacePath)
+            ? {
+                toolDisallowlist: [
+                  ...new Set([...(parsedPayload.toolDisallowlist ?? []), "Agent"]),
+                ],
+              }
+            : {}),
         };
         envelope = { ...envelope, payload };
         const browserAmbientContext = await collectBrowserAmbientContext(

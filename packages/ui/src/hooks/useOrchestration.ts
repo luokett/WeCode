@@ -115,7 +115,8 @@ export function useOrchestration(params: {
     const created = await zcodeTaskService.createTask({
       workspacePath: moniWorkspacePath,
       ...(modelSelection ? { modelSelection } : {}),
-      deferPersistenceUntilFirstPrompt: true,
+      // 同 MonitorBall：走 V4 createSession，让 orchestrator MCP 随会话创建一起持久化。
+      v4Create: true,
     });
     try {
       localStorage.setItem("wecode.monitor.taskId", created.taskId);

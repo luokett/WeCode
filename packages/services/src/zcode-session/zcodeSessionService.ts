@@ -25,6 +25,7 @@ import type {
 import { formatModelPickerValue } from "#src/zcode-agent/zcodeConfigOptions.js";
 import { createZCodeSessionApiRetryRuntimeTracker } from "#src/zcode-session/zcodeSessionApiRetry.js";
 import { appendWorkspaceToFilesystemMcpServers } from "#src/session/mcpWorkspaceScope.js";
+import { appendOrchestratorMcpServer } from "#src/orchestrator/orchestratorMcp.js";
 import { repairEmptyImportedClaudeSessionSnapshot } from "#src/zcode-session/importedClaudeSessionRepair.js";
 import { createZCodeDeferredDraftRegistry } from "#src/zcode-session/zcodeSessionDraftRegistry.js";
 import type { CuaProductMcpServerResolver } from "#src/cua-permission-broker/index.js";
@@ -175,8 +176,10 @@ export function createZCodeSessionService({
   async function withResolvedMcpServers<
     T extends ZCodeSessionCreateParams | ZCodeSessionResumeParams,
   >(params: T): Promise<T> {
+    // desktop-continuous 的 create/resume 绕过 legacy task adapter；moni 工作区
+    // 必须在这里补挂 orchestrator MCP，否则重开 moni 会话后 moni_* 工具会消失。
     const mcpServers = appendWorkspaceToFilesystemMcpServers(
-      params.mcpServers,
+      appendOrchestratorMcpServer(params.workspacePath, params.mcpServers),
       params.workspacePath,
     );
     const resolvedMcpServers = cuaProductMcpServerResolver

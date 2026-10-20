@@ -119,7 +119,10 @@ import {
   type ZCodeUserInputResponse,
   type ZCodeAgentMcpServer,
 } from "@zcode/shared";
-import { appendOrchestratorMcpServer } from "../orchestrator/orchestratorMcp.js";
+import {
+  appendOrchestratorMcpServer,
+  isMoniWorkspacePath,
+} from "../orchestrator/orchestratorMcp.js";
 import type {
   ZCodeTaskListQuery,
   ZCodeTaskListResult,
@@ -350,6 +353,21 @@ export function createZCodeTaskServiceAdapter(
     return toolDenylist.size > 0 ? [...toolDenylist] : undefined;
   }
 
+  /**
+   * moni 是指挥器，不是研究员：在会话创建/恢复/每次发送三个入口都硬性隐藏 Agent 工具。
+   * 只靠 AGENTS.md 提示时模型仍会先开子智能体；这里从工具面直接拿掉，杜绝“糊弄”。
+   */
+  function appendMoniToolDenylist(
+    workspacePath: string,
+    toolDenylist: readonly string[] | undefined,
+  ): string[] | undefined {
+    const base = toolDenylist ? [...toolDenylist] : [];
+    if (!isMoniWorkspacePath(workspacePath)) return base.length > 0 ? base : undefined;
+    const merged = new Set(base);
+    merged.add("Agent");
+    return [...merged];
+  }
+
   function turnAttributionOf(
     params: ZCodeBackgroundTurnAttribution,
   ): ZCodeBackgroundTurnAttribution {
@@ -443,7 +461,10 @@ export function createZCodeTaskServiceAdapter(
       workspacePath: target.workspacePath,
     });
     try {
-      const promptToolDenylist = resolvePromptToolDenylist(params);
+      const promptToolDenylist = appendMoniToolDenylist(
+        target.workspacePath,
+        resolvePromptToolDenylist(params),
+      );
       if (params.attachments?.length) {
         // 遗留（附件命令面）：v4 sendText 的 attachments 是 attachmentRef 引用模型，
         // 上传/寄存命令面尚未建模（CLI 侧 fork-edit-retry.ts 同款裁决“附件命令面后续”）。
@@ -1179,7 +1200,15 @@ export function createZCodeTaskServiceAdapter(
   ): Promise<ZCodeSessionStateSnapshot> {
     rememberTaskTarget(params);
     const thoughtLevel = params.thoughtLevel?.trim();
-    const mcpServers = await resolveProductMcpServers(params.mcpServers);
+    // 冷恢复会重建 runtime：orchestrator MCP 与 moni 的工具禁用都必须在这里重新挂上，
+    // 否则重启后 moni 会话会丢 moni_* 工具，并重新看见 Agent 子智能体工具。
+    const mcpServers = await resolveProductMcpServers(
+      appendOrchestratorMcpServer(params.workspacePath, params.mcpServers),
+    );
+    const toolDenylist = appendMoniToolDenylist(
+      params.workspacePath,
+      params.toolDenylist,
+    );
     return options.zcodeAgentService.resumeSession({
       workspacePath: params.workspacePath,
       workspaceIdentity: params.workspaceIdentity,
@@ -1189,7 +1218,7 @@ export function createZCodeTaskServiceAdapter(
       model: params.model ? parseModelPickerValue(params.model) : undefined,
       ...(thoughtLevel ? { thoughtLevel } : {}),
       ...(mcpServers ? { mcpServers } : {}),
-      ...(params.toolDenylist ? { toolDenylist: params.toolDenylist } : {}),
+      ...(toolDenylist ? { toolDenylist } : {}),
     });
   }
 
@@ -1924,6 +1953,7 @@ export function createZCodeTaskServiceAdapter(
       const mcpServers = await resolveProductMcpServers(
         appendOrchestratorMcpServer(params.workspacePath, params.mcpServers),
       );
+      const moniToolDenylist = appendMoniToolDenylist(params.workspacePath, undefined);
       let snapshot: ZCodeSessionStateSnapshot | null = null;
       if (draftSessionId && !mcpServers) {
         try {
@@ -2027,6 +2057,7 @@ export function createZCodeTaskServiceAdapter(
             // Bugfix: replayable task facade 创建 session 时同样会启动 runtime；
             // 之前这里丢掉 mcpServers，导致手机远控路径和 desktop-continuous 的 MCP 行为不一致。
             mcpServers,
+            ...(moniToolDenylist ? { toolDenylist: moniToolDenylist } : {}),
           });
         }
       }

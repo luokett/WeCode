@@ -63,7 +63,21 @@ const MODEL_VERSION = "2";
 const TASK_KEY = "wecode.monitor.taskId";
 const TASK_WORKSPACE_KEY = "wecode.monitor.taskWorkspace";
 const TASK_IDS_KEY = "wecode.monitor.taskIds";
+const TASK_BINDING_VERSION_KEY = "wecode.monitor.taskBindingVersion";
+const TASK_BINDING_VERSION = "3";
 const BALL_SIZE = 44;
+
+// 3.16.4 之前 deferred 创建出来的 moni 会话没有 orchestrator MCP。升级后强制换一条
+// 新会话，避免用户继续落在旧会话里看不到 moni_* 工具。旧会话仍保留在侧栏历史中。
+try {
+  if (localStorage.getItem(TASK_BINDING_VERSION_KEY) !== TASK_BINDING_VERSION) {
+    localStorage.removeItem(TASK_KEY);
+    localStorage.removeItem(TASK_WORKSPACE_KEY);
+    localStorage.setItem(TASK_BINDING_VERSION_KEY, TASK_BINDING_VERSION);
+  }
+} catch {
+  // localStorage 不可用时不影响本次会话。
+}
 
 function readDevPolicyConfig(): MonitorPolicyConfig | undefined {
   try {
@@ -632,8 +646,10 @@ export function MonitorBall({
       }> => {
         const payload = {
           ...(modelSelection ? { modelSelection } : {}),
-          // 无界面建会话：空 session 在首条输入 admission 内再持久化，避免留下空任务。
-          deferPersistenceUntilFirstPrompt: true,
+          // moni 的 orchestrator MCP 是 session 级配置。legacy create + deferred 会把
+          // mcpServers 留在创建请求里，首条 V4 sendText 不会重放；改走 V4 createSession，
+          // 让 MCP 随会话创建一起持久化并启动 runtime。
+          v4Create: true,
         };
         // moni 的对话固定落到独立项目（本地工作区，不带别的工作区 identity）；
         // 目录/工作区尚未就绪时回落到当前工作区。
