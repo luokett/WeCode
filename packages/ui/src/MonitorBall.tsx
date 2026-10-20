@@ -673,6 +673,8 @@ export function MonitorBall({
           clientId: "monitor",
           clientLabel: "monitor (chat)",
           ...(modelSelection ? { modelSelection } : {}),
+          // moni 是指挥器，不是研究员：禁止它给自己的会话起子智能体。
+          toolDenylist: ["Agent"],
           content: text,
         });
       };

@@ -256,11 +256,8 @@ function GetWorkflowRunBody({
           {logs}
         </pre>
       ) : null}
-      {display.possiblyInterrupted ? (
-        <p className="text-ui-sm text-warning">
-          {intl.formatMessage({ id: "chat.toolCall.workflow.getRun.interruptedHint" })}
-        </p>
-      ) : null}
+      {/* “本会话无法证实这个实例仍在运行”提示已按主人要求移除：用户主动停止/重启后
+          这张卡仍常驻，实际信息价值低。保留 possiblyInterrupted 读数，恢复时加回这段即可。 */}
       {display.truncated ? (
         <p className="text-ui-xs text-foreground-subtle">
           {/* 这张卡被裁掉的是花名册 / 阶段 / 日志的行，不是诊断——共用 create_workflow 的

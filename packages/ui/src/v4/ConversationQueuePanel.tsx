@@ -365,35 +365,22 @@ function ConversationQueuePanelImpl({
         "-mb-7 pb-7",
       )}
     >
-      {!queue.autoDrain ? (
-        <div
-          data-testid={TID_V4_QUEUE_PAUSED_BANNER}
-          className="mb-1 flex min-h-10 items-center gap-3 rounded-xl border border-border/70 bg-surface-raised px-3 py-2 text-ui-base text-foreground"
-        >
-          <span className="min-w-0 flex-1">
-            {intl.formatMessage({
-              id:
-                queue.pauseReason === "stopped"
-                  ? "chat.queue.paused.stopped"
-                  : queue.pauseReason === "error"
-                    ? "chat.queue.paused.error"
-                    : "chat.queue.paused.generic",
-            })}
-          </span>
-          {onResume ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-testid={TID_V4_QUEUE_RESUME}
-              aria-label={intl.formatMessage({ id: "chat.queue.resume.description" })}
-              disabled={resumePending}
-              className="shrink-0 text-foreground-subtle hover:text-foreground"
-              onClick={() => void handleResume()}
-            >
-              {intl.formatMessage({ id: "chat.queue.resume" })}
-            </Button>
-          ) : null}
+      {/* 暂停提示条已移除：用户主动停止一轮时这条常驻黑框会反复出现，信息价值低。
+          保留一个不占视觉重量的「继续」入口，队列本身和恢复能力都不变。 */}
+      {!queue.autoDrain && onResume ? (
+        <div className="flex justify-end px-1" data-testid={TID_V4_QUEUE_PAUSED_BANNER}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            data-testid={TID_V4_QUEUE_RESUME}
+            aria-label={intl.formatMessage({ id: "chat.queue.resume.description" })}
+            disabled={resumePending}
+            className="h-5 shrink-0 px-1 text-ui-caption text-foreground-subtle hover:text-foreground"
+            onClick={() => void handleResume()}
+          >
+            {intl.formatMessage({ id: "chat.queue.resume" })}
+          </Button>
         </div>
       ) : null}
       <DndContext

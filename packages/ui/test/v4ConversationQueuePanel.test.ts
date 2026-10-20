@@ -95,7 +95,7 @@ describe("ConversationQueuePanel", () => {
     expect(html).not.toContain(">上移<");
   });
 
-  it("renders stop-specific paused banner and resume action", () => {
+  it("renders a compact resume action without the long paused banner", () => {
     const queue = { ...queueState(), autoDrain: false, pauseReason: "stopped" as const };
     const html = renderToStaticMarkup(
       createElement(
@@ -109,7 +109,7 @@ describe("ConversationQueuePanel", () => {
     );
 
     expect(html).toContain('data-testid="v4-queue-paused-banner"');
-    expect(html).toContain("由于你中断了当前响应，队列已暂停");
+    expect(html).not.toContain("由于你中断了当前响应，队列已暂停");
     expect(html).toContain('data-testid="v4-queue-resume"');
     expect(html).toContain(">继续<");
   });

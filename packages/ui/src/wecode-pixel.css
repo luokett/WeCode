@@ -23,6 +23,10 @@
 
 html.wecode-pixel {
   --font-pixel: "WeCode Pixel", var(--font-mono), monospace;
+  /* 稀疏规则点阵：48px 一个点，透明度压到很低。比 8px 网格散得多，
+     又不会像随机碎点那样显得杂乱。只铺在侧栏和设置内容面板。 */
+  --wecode-pixel-dot-pattern: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Ccircle cx='2' cy='2' r='.5' fill='%23ffffff' fill-opacity='.05'/%3E%3C/svg%3E");
+  --wecode-pixel-dot-size: 48px 48px;
 }
 
 html.wecode-pixel.theme-zai-dark {
@@ -94,12 +98,18 @@ html.wecode-pixel .rounded-3xl {
 /* 侧栏：更深的底、点阵纹理、等宽分区标题。 */
 html.wecode-pixel #sidebar {
   background-color: var(--color-sidebar);
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cg fill='%23ffffff' fill-opacity='.035'%3E%3Crect x='46' y='47' width='4' height='1'/%3E%3Crect x='47' y='46' width='1' height='4'/%3E%3C/g%3E%3C/svg%3E"),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Ccircle cx='1' cy='1' r='.5' fill='%23ffffff' fill-opacity='.09'/%3E%3C/svg%3E");
-  background-size: 96px 96px, 8px 8px;
-  background-repeat: repeat, repeat;
+  background-image: var(--wecode-pixel-dot-pattern);
+  background-size: var(--wecode-pixel-dot-size);
+  background-repeat: repeat;
   border-right: 1px solid var(--color-border);
+}
+
+/* 只铺两个明确区域：左侧任务栏和设置内容面板。会话正文保持干净，
+   其它窗口底/右栏不再叠点，避免满屏碎点。 */
+html.wecode-pixel [data-testid="settings-page"] [data-settings-panel-frame="true"] {
+  background-image: var(--wecode-pixel-dot-pattern);
+  background-size: var(--wecode-pixel-dot-size);
+  background-repeat: repeat;
 }
 html.wecode-pixel #sidebar [data-testid^="workspace-item"] {
   border-radius: 2px;
@@ -144,15 +154,12 @@ html.wecode-pixel #sidebar [data-testid="moni-workspace-section"] li::after {
   bottom: 2px;
 }
 
-/* 主聊天背景：极淡的像素点阵，只在内容空白处可见。 */
+/* 主聊天背景：只保留中心 W 水印；点阵属于侧栏/设置等非会话区域，聊天区保持干净。 */
 html.wecode-pixel main.bg-background {
-  background-image:
-    url("./assets/wecode-pixel-w.svg"),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cg fill='%23ffffff' fill-opacity='.03'%3E%3Crect x='62' y='63' width='4' height='1'/%3E%3Crect x='63' y='62' width='1' height='4'/%3E%3C/g%3E%3C/svg%3E"),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Ccircle cx='1' cy='1' r='.5' fill='%23ffffff' fill-opacity='.045'/%3E%3C/svg%3E");
-  background-repeat: no-repeat, repeat, repeat;
-  background-position: center 36%, 0 0, 0 0;
-  background-size: 320px auto, 128px 128px, 8px 8px;
+  background-image: url("./assets/wecode-pixel-w.svg");
+  background-repeat: no-repeat;
+  background-position: center 36%;
+  background-size: 320px auto;
 }
 
 /* 输入框：方正外壳 + 硬阴影 + 像素角标 + 斜面高光。 */

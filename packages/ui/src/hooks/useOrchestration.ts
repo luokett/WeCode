@@ -158,6 +158,8 @@ export function useOrchestration(params: {
             traceId: generateTraceId(targetTaskId),
             clientId: "monitor",
             clientLabel: "monitor (orchestrator)",
+            // 只约束 moni 自己的规划会话；下面派给模块的普通会话仍可用子智能体干活。
+            toolDenylist: ["Agent"],
             content: buildPlanRequest(text),
           });
         try {

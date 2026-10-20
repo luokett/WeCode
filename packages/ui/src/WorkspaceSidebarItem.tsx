@@ -51,7 +51,6 @@ import {
   formatRemoteWorkspaceDisplayLabel,
 } from "@/lib/remoteWorkspaceHistory.js";
 import { TaskList } from "@/TaskList.js";
-import { MonitorSuggestionStrip } from "@/MonitorSuggestionStrip.js";
 import { selectWorkspaceZCodeState, useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 import type { WorkspaceTabState } from "@/store/tabStore.js";
 import type { RemoteConnectionLogEntry } from "@/hooks/useRemoteConnectionLogs.js";
@@ -1218,7 +1217,8 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
         </BorderBeam>
 
         <CollapsibleContent>
-          <MonitorSuggestionStrip tasks={taskItems} onOpenSession={handleSelectTask} />
+          {/* 侧栏“疑似中断/出错”监控条已按主人要求移除：用户主动停止一轮时它会误报，
+              且与 moni 面板职责重复。组件与判定逻辑保留，后续要恢复时加回这一行即可。 */}
           <TaskList
             workspacePath={tab.workspacePath}
             remoteSessionId={tab.remoteSessionId}
