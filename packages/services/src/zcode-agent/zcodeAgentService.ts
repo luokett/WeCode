@@ -358,7 +358,10 @@ import {
   type ZCodeProtocolClient,
 } from "./zcodeProtocolClient.js";
 import { getDataBaseDir } from "../paths.js";
-import { isMoniWorkspacePath } from "../orchestrator/orchestratorMcp.js";
+import {
+  isMoniWorkspacePath,
+  MONI_DISALLOWED_TOOLS,
+} from "../orchestrator/orchestratorMcp.js";
 import { joinZCodeDataRoot } from "@zcode/shared";
 import {
   collectBrowserAmbientContext,
@@ -5955,12 +5958,15 @@ export function createZCodeAgentService(
             commandClientMode === "web-remote-replayable"
               ? ("mobile" as const)
               : ("desktop" as const),
-          // moni 工作区的每一轮都从工具面隐藏 Agent：无论从面板、侧栏还是手机发送，
-          // 都不能再起子智能体。保留调用方已有 denylist。
+          // moni 工作区的每一轮都从工具面隐藏所有会派生执行体的工具：无论从面板、
+          // 侧栏还是手机发送，都不能再起子智能体/workflow child。保留调用方已有 denylist。
           ...(isMoniWorkspacePath(params.workspacePath)
             ? {
                 toolDisallowlist: [
-                  ...new Set([...(parsedPayload.toolDisallowlist ?? []), "Agent"]),
+                  ...new Set([
+                    ...(parsedPayload.toolDisallowlist ?? []),
+                    ...MONI_DISALLOWED_TOOLS,
+                  ]),
                 ],
               }
             : {}),

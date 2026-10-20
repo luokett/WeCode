@@ -122,6 +122,7 @@ import {
 import {
   appendOrchestratorMcpServer,
   isMoniWorkspacePath,
+  MONI_DISALLOWED_TOOLS,
 } from "../orchestrator/orchestratorMcp.js";
 import type {
   ZCodeTaskListQuery,
@@ -363,9 +364,9 @@ export function createZCodeTaskServiceAdapter(
   ): string[] | undefined {
     const base = toolDenylist ? [...toolDenylist] : [];
     if (!isMoniWorkspacePath(workspacePath)) return base.length > 0 ? base : undefined;
-    const merged = new Set(base);
-    merged.add("Agent");
-    return [...merged];
+      const merged = new Set(base);
+      for (const toolName of MONI_DISALLOWED_TOOLS) merged.add(toolName);
+      return [...merged];
   }
 
   function turnAttributionOf(

@@ -6,6 +6,20 @@
  */
 import type { ZCodeAgentMcpServer } from "@zcode/shared";
 
+/**
+ * moni 是指挥器：所有会派生执行体的工具都从它的工具面隐藏。
+ * Agent 是直接子智能体；下面几个 workflow 工具会创建/恢复 workflow child，
+ * 本质上是另一条子代理通道，也一并禁用。只读的 workflow 查询工具保留。
+ */
+export const MONI_DISALLOWED_TOOLS = [
+  "Agent",
+  "CreateWorkflow",
+  "AmendWorkflow",
+  "SaveWorkflow",
+  "ResumeWorkflowRun",
+  "FillWorkflowHole",
+] as const;
+
 let orchestratorServer: ZCodeAgentMcpServer | null = null;
 
 export function setOrchestratorMcpServer(server: ZCodeAgentMcpServer | null): void {
