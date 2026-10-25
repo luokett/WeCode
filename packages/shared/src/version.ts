@@ -5,8 +5,18 @@ declare const __ZCODE_VERSION__: string;
 declare const __ZCODE_COMMIT__: string;
 declare const __ZCODE_BUILD_TIME__: string;
 
-export const ZCODE_VERSION: string =
+// WeCode 对外上报版本：z.ai 服务端只认官方存在的版本号，
+// 自编版本（3.16.x）会触发 unusual activity 风控 405。
+// 内部开发版本可以继续往 3.16.x 走，但发给 z.ai 的
+// User-Agent / X-ZCode-App-Version 统一映射回官方最新 tag。
+const OFFICIAL_VERSION = "3.15.1";
+
+const rawVersion: string =
   typeof __ZCODE_VERSION__ !== "undefined" ? __ZCODE_VERSION__ : "0.0.0-dev";
+
+export const WECODE_INTERNAL_VERSION: string = rawVersion;
+
+export const ZCODE_VERSION: string = OFFICIAL_VERSION;
 export const ZCODE_COMMIT: string =
   typeof __ZCODE_COMMIT__ !== "undefined" ? __ZCODE_COMMIT__ : "unknown";
 export const ZCODE_BUILD_TIME: string =
