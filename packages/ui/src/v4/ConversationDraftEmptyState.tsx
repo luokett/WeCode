@@ -11,8 +11,8 @@ import {
   useRef,
   useState,
 } from "react";
-import darkEmptyStateLogoUrl from "@/assets/wecode-welcome-w-dark.png";
-import lightEmptyStateLogoUrl from "@/assets/wecode-welcome-w-light.png";
+import darkEmptyStateLogoUrl from "@/assets/wecode-welcome-w-glass-ink.png";
+import lightEmptyStateLogoUrl from "@/assets/wecode-welcome-w-glass-white.png";
 import { cn } from "@/components/lib/utils.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useIsOfficeMode } from "@/hooks/useInterfaceMode.js";
@@ -208,7 +208,8 @@ export function ConversationDraftEmptyState({
       <div
         aria-hidden="true"
         className={cn(
-          "pointer-events-none absolute left-1/2 top-1/2 aspect-[5/4] w-[min(72vw,25rem)] -mt-10",
+          // 玻璃质感 W 素材为 1280×657 宽幅构图，容器按同比例放宽，保证 W 主体视觉尺寸与旧版一致。
+          "pointer-events-none absolute left-1/2 top-1/2 aspect-[1280/657] w-[min(86vw,40rem)] -mt-10",
           "-translate-x-1/2 -translate-y-1/2 text-foreground-subtlest",
         )}
       >

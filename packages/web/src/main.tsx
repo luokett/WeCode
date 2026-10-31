@@ -1253,6 +1253,7 @@ export function createHomeOnlyWebRemoteControlServices(): RootServices {
     zgateService: createEmptyHomeOnlyService<RootServices["zgateService"]>({
       getAuthMethods: async () => ({ ok: false, error: "zgate-unavailable" }),
       getAccountOverview: async () => ({ ok: false, error: "zgate-unavailable" }),
+      hasSavedSession: async () => false,
       getLinkedProviderId: async () => null,
       getPanelOrigin: async () => "",
     }),

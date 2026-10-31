@@ -20,7 +20,7 @@ import {
   marketingSettingsSections,
   waitForMarketingCapability,
 } from "@/lib/marketingNavigation.js";
-import { BUILTIN_MODEL_PROVIDER_IDS, ZCODE_ENV } from "@zcode/shared";
+import { BUILTIN_MODEL_PROVIDER_IDS, ZCODE_ENV, type MarketingDelivery } from "@zcode/shared";
 import { useServices } from "@/hooks/useServices.js";
 import { usePlatform } from "@/hooks/usePlatform.js";
 import { useZCodeStore } from "@/store/StoreProvider.js";
@@ -48,6 +48,16 @@ import { prepareMarketingHero } from "@/components/marketing-touch/marketingReso
 import { MarketingRefreshContext } from "@/components/marketing-touch/useMarketingTaskCompletionRefresh.js";
 
 const Context = createContext<MarketingTouchController | null>(null);
+
+/**
+ * 是否在推广「领取 z.ai 免费额度」（claim_zcode_plan）。签名修复前领取链路必然失败，
+ * 暂不展示这类投放；签名上线后删掉过滤即可恢复。
+ */
+function isClaimPlanDelivery(delivery: MarketingDelivery): boolean {
+  const buttons =
+    delivery.resource_position === "banner" ? delivery.banner.buttons : delivery.popup.buttons;
+  return buttons.some((entry) => entry.action.type === "claim_zcode_plan");
+}
 
 // 导出给左下角活动仲裁层（SidebarBottomActivity）读取 Banner 可见性；控制器仍是唯一 owner。
 export { Context as MarketingTouchContext };
@@ -92,7 +102,12 @@ export function MarketingTouchProvider({
     if (!service || restoring) return null;
     let poller: ReturnType<typeof createMarketingTouchPoller>;
     const controller = createMarketingTouchController({
-      query: () => service.query({ locale }),
+      query: async () => {
+        const snapshot = await service.query({ locale });
+        // 签名修复前不弹「免费额度领取」投放，见 isClaimPlanDelivery。
+        const deliveries = snapshot.deliveries.filter((d) => !isClaimPlanDelivery(d));
+        return { ...snapshot, deliveries };
+      },
       report: (input) => service.report(input),
       locale,
       canOpen: canOpenMarketingPopup,

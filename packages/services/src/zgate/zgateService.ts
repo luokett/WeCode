@@ -202,6 +202,11 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
       return persistSession(res.data);
     },
 
+    async hasSavedSession() {
+      // 只读本地凭据：重启自动登录的判定不能依赖网络（网关偶发抖动时不能把用户踢回登录页）。
+      return (await readToken()) !== null;
+    },
+
     async getAccountOverview() {
       const token = await readToken();
       if (!token) return { ok: true, data: null };

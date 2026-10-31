@@ -752,6 +752,10 @@ importers:
         specifier: ^4.20.0
         version: 4.21.0
 
+  apps/zcode-cli/packages/video-production-plugin: {}
+
+  apps/zcode-cli/packages/video-shotcraft-plugin: {}
+
   apps/zcode-cli/packages/visualize-plugin: {}
 
   apps/zcode-cli/packages/zcode-cua-plugin:

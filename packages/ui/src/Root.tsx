@@ -365,6 +365,36 @@ function RootInner({
     useState<WelcomeScreenOpenReason | null>(() =>
       consumeZcodeJwtInvalidRestartMarker() ? "session-expired" : null,
     );
+  // WeCode: 网关登录持久化——本地有已保存会话时重启自动进入，不再每次启动都弹登录页。
+  // null = 本地凭据读取中；false = 没有已保存会话（首次使用或已退出登录）。
+  const [gateSessionRestored, setGateSessionRestored] = useState<boolean | null>(null);
+  useEffect(() => {
+    let disposed = false;
+    void (async () => {
+      let saved = false;
+      try {
+        saved = await services.zgateService.hasSavedSession();
+      } catch {
+        // 凭据库读取失败按“无会话”处理，走原有登录引导，避免卡在等待态。
+      }
+      if (disposed) return;
+      setGateSessionRestored(saved);
+      if (!saved) return;
+      // 后台校验一次：只有网关明确否定凭据（token 已被清）才弹重登；
+      // 网络抖动保持会话有效（getAccountOverview 内部已区分网络失败与凭据拒绝）。
+      try {
+        const overview = await services.zgateService.getAccountOverview();
+        if (!disposed && overview.ok && overview.data === null) {
+          setWelcomeScreenOpenReason("session-expired");
+        }
+      } catch {
+        // 后台校验失败不阻塞启动。
+      }
+    })();
+    return () => {
+      disposed = true;
+    };
+  }, [services.zgateService]);
   const [providerFamilyDomainMigrationComplete, setProviderFamilyDomainMigrationComplete] =
     useState(false);
   const loginEntryRequest = useZCodeStore((state) => state.loginEntryRequest);
@@ -611,9 +641,11 @@ function RootInner({
     });
   const { startupCheckCompleted: providerAvailabilityStartupCheckCompleted } =
     useProviderAvailabilityLoginEntryGuard({
-      enabled: providerAvailabilityLoginEntryGuardEnabled,
+      // 有已保存的网关会话时，启动门禁不再抢登录页（重启自动登录，出错才重登）。
+      enabled: providerAvailabilityLoginEntryGuardEnabled && gateSessionRestored !== true,
       user,
-      isRestoringOAuthSession: isResolvingStartupAuthState || providerStartupSyncPending,
+      isRestoringOAuthSession:
+        isResolvingStartupAuthState || providerStartupSyncPending || gateSessionRestored === null,
       providerFamilyDomain: appSettings?.providerFamilyDomain,
       modelSelectionView: rootModelSelectionView,
       modelSelectionError:

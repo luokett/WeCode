@@ -40,6 +40,14 @@ export interface IZGateService {
   /** 当前登录状态（从本地凭据读取 token 后查远端；未登录返回 null） */
   getAccountOverview(): Promise<ZGateResult<ZGateAccountOverview | null>>;
 
+  /**
+   * 本地是否保存了网关会话 token（纯本地读取，不发请求）。
+   *
+   * 用途：App 重启时的自动登录判定——有已保存会话就不再强制弹登录页，
+   * 会话是否仍有效交给 getAccountOverview 在后台确认（服务端明确否定才清 token）。
+   */
+  hasSavedSession(): Promise<boolean>;
+
   /** 兑换码充值 */
   redeemCode(code: string): Promise<ZGateResult<ZGateRedeemResult>>;
 
