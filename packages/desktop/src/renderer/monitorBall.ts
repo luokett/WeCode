@@ -584,6 +584,7 @@ ball.addEventListener("pointerup", (event) => {
   api?.dragEnd();
   if (!moved) {
     // 以主进程的展开状态为准切换，避免渲染层重载后本地状态过期导致点了没反应。
+    // 手动点击正常展开/收起；不在会话中断时自动展开。
     void api
       ?.getExpanded()
       .then((actual) => setExpanded(actual !== true))

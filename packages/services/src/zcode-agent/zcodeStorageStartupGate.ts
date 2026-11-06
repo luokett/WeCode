@@ -6,7 +6,9 @@ import {
   type DatabaseStartupErrorCode,
 } from "@zcode/shared";
 
-const FIRST_STATUS_TIMEOUT_MS = 30_000;
+// 机器休眠唤醒、杀软扫描新 bundle、首次冷启动叠加时，15MB agent 引擎的首个状态帧
+// 超过 30s 并不罕见（实测 34s）；30s 会把健康进程误判成失败并缓存终态。
+const FIRST_STATUS_TIMEOUT_MS = 60_000;
 
 /** 一个 protocol client 对应一个进程代次，状态只来自该连接的合法控制帧。 */
 export class ZCodeStorageStartupGate {

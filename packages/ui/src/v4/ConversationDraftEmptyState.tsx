@@ -207,13 +207,12 @@ export function ConversationDraftEmptyState({
     >
       <div
         aria-hidden="true"
-        className={cn(
-          // 玻璃质感 W 素材为 1280×657 宽幅构图，容器按同比例放宽，保证 W 主体视觉尺寸与旧版一致。
-          "pointer-events-none absolute left-1/2 top-1/2 aspect-[1280/657] w-[min(86vw,40rem)] -mt-10",
-          "-translate-x-1/2 -translate-y-1/2 text-foreground-subtlest",
-        )}
+        // 布局要点：不用 aspect-ratio + h-full + translate 的居中组合。
+        // 那套结构让大图处在变形合成层里，偶发出现“只画出下半截”的 Chromium 局部绘制问题。
+        // 这里用 flex 居中 + 图片固有尺寸（w-full h-auto）纯静态布局。
+        className="pointer-events-none absolute inset-0 flex items-center justify-center"
       >
-        <ZCodeEmptyStateLogo className="h-full w-full" />
+        <ZCodeEmptyStateLogo className="mt-[-2.5rem] block h-auto w-[min(86vw,40rem)]" />
       </div>
       <p
         ref={greetingContainerRef}
@@ -251,6 +250,8 @@ function ZCodeEmptyStateLogo({ className }: { className?: string }) {
         aria-hidden="true"
         className={cn(className, "object-contain dark:hidden")}
         src={darkEmptyStateLogoUrl}
+        width={1280}
+        height={657}
         alt=""
         draggable={false}
       />
@@ -259,6 +260,8 @@ function ZCodeEmptyStateLogo({ className }: { className?: string }) {
         className={cn(className, "hidden object-contain dark:block")}
         data-v4-draft-logo="wecode"
         src={lightEmptyStateLogoUrl}
+        width={1280}
+        height={657}
         alt=""
         draggable={false}
       />

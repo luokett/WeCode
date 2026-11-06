@@ -134,6 +134,8 @@ type AgentProcessCleanupReason =
   | "manager-dispose-retry"
   | "protocol-close"
   | "request-timeout"
+  | "storage-startup-failed"
+  | "storage-startup-failed-retry"
   | "workspace-dispose"
   | "workspace-dispose-retry";
 
@@ -1138,6 +1140,24 @@ export class ZCodeAgentProcessManager {
         client.pendingOperationRequestCount === 0
       ) {
         this.scheduleIdleReclaim(workspaceKey, managed);
+      } else if (client.storageStartup.snapshot?.phase === "failed") {
+        // 存储启动失败 = 这个进程代次不可用（休眠唤醒/满载时首帧超时最常见）。
+        // 旧实现把终态错误留在 client 上：之后每次会话连接都毫秒级失败，
+        // “重新连接”复用同一个坏 client，永远不会重新拉起子进程。
+        // 这里主动回收进程树，让下一次 getClient 重新拉起干净的 app-server。
+        warnLog("ZCode agent storage startup failed; recycling runtime", {
+          workspaceKey,
+          errorCode: client.storageStartup.snapshot.errorCode,
+          pid: child.pid,
+        });
+        this.processesByWorkspaceKey.delete(workspaceKey);
+        this.reportRuntimeUnavailable(managed);
+        void this.cleanupManagedProcessWithRetry(
+          managed,
+          "storage-startup-failed",
+          "storage-startup-failed-retry",
+          "storage startup failed",
+        ).catch(() => undefined);
       }
       this.storageStartupEmitter.fire({
         workspaceKey,

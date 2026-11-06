@@ -262,7 +262,13 @@ export function MonitorBall({
       }),
     [monitorTaskIds, tasks],
   );
-  const { suggestions, dismiss } = useMonitorSuggestions({ tasks: facts, config: policyConfig });
+  // 监控范围收窄到 moni 分发的会话（moni 工作区）：普通会话意外中断不再提示/催跑，
+  // moni 分发的会话仍由 moni 编排器自动接管督促。
+  const moniFacts = useMemo(
+    () => facts.filter((fact) => fact.workspacePath === moniWorkspacePath),
+    [facts, moniWorkspacePath],
+  );
+  const { suggestions, dismiss } = useMonitorSuggestions({ tasks: moniFacts, config: policyConfig });
 
   // ── 全局概览（"统领全局"的可见形态）──────────────────────────────
   const overview = useMemo(() => {
@@ -270,7 +276,7 @@ export function MonitorBall({
     let waiting = 0;
     let failed = 0;
     let interrupted = 0;
-    for (const fact of facts) {
+    for (const fact of moniFacts) {
       const phase = fact.activity?.phase ?? "";
       const pending =
         fact.pendingInteraction != null ||
@@ -281,13 +287,13 @@ export function MonitorBall({
       else if (phase === "error") failed += 1;
       else if (phase === "completedInterrupted") interrupted += 1;
     }
-    return { total: facts.length, running, waiting, failed, interrupted };
-  }, [facts]);
+    return { total: moniFacts.length, running, waiting, failed, interrupted };
+  }, [moniFacts]);
 
   // 桌面面板的会话列表：按最近更新排序，最多 40 条。
   const sessionViews = useMemo(
     () =>
-      facts
+      moniFacts
         .map((fact) => {
           const pending =
             fact.pendingInteraction != null ||
@@ -303,7 +309,7 @@ export function MonitorBall({
         })
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, 40),
-    [facts],
+    [moniFacts],
   );
 
   // ── moni 自己的模型（与普通会话同一套列表/过滤）────────────────
@@ -480,6 +486,7 @@ export function MonitorBall({
           return current;
         });
       } else {
+        // 手动点击可正常展开/收起监控面板；不在会话中断时自动弹出。
         setOpen((current) => !current);
       }
     },
@@ -905,7 +912,7 @@ export function MonitorBall({
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
             {count === 0 ? (
               <p className="py-6 text-center text-ui-caption text-foreground-subtle">
-                moni 正在看着全部会话。中断、出错且无人等待的会话会出现在这里。
+                moni 只盯着它分发的会话；其它会话的中断不再提示。
               </p>
             ) : (
               <ul className="space-y-2">

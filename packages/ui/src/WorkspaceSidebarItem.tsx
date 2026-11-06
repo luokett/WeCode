@@ -143,18 +143,9 @@ const PIXEL_FOLDER_ROWS = [
   "11111111",
 ] as const;
 
-const PIXEL_FOLDER_OPEN_ROWS = [
-  "11110000",
-  "11111110",
-  "10000001",
-  "10222201",
-  "10222201",
-  "01111110",
-  "00111100",
-] as const;
-
-function PixelFolder({ open, className }: { open: boolean; className?: string }) {
-  const rows = open ? PIXEL_FOLDER_OPEN_ROWS : PIXEL_FOLDER_ROWS;
+// 展开/收起统一用收起态图标：展开态的像素造型观感不佳，且两种状态差异对识别没有帮助。
+function PixelFolder({ className }: { className?: string }) {
+  const rows = PIXEL_FOLDER_ROWS;
   return (
     <svg
       viewBox="0 0 8 7"
@@ -830,7 +821,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
       ) : isHomeWorkspace ? (
         <House className="h-4 w-4 text-foreground-subtle" />
       ) : (
-        <PixelFolder open className="h-4 w-4 text-foreground-subtle" />
+        <PixelFolder className="h-4 w-4 text-foreground-subtle" />
       );
     }
 
@@ -839,7 +830,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
     ) : isHomeWorkspace ? (
       <House className="h-4 w-4 text-foreground-subtle" />
     ) : (
-      <PixelFolder open={false} className="h-4 w-4 text-foreground-subtle" />
+      <PixelFolder className="h-4 w-4 text-foreground-subtle" />
     );
   };
 
@@ -1021,7 +1012,7 @@ export const WorkspaceSidebarItem = memo(function WorkspaceSidebarItem({
                     />
                   ) : null} */}
                   <div className="flex shrink-0 items-center gap-1">
-                    {shouldMountWorkspaceRowActions ? (
+                    {shouldMountWorkspaceRowActions && variant !== "moni" ? (
                       <DropdownMenu
                         open={workspaceActionMenuOpen}
                         onOpenChange={setWorkspaceActionMenuOpen}
