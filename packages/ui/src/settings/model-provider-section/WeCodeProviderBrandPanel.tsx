@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
-import { linkZGateProvider } from "@/lib/wecodeZGateProvision.js";
+import { provisionWeCodeAccount } from "@/lib/wecodeZGateProvision.js";
 import wecodeWUrl from "@/assets/wecode-w-light.png";
 
 export interface WeCodeProviderBrandPanelProps {
@@ -57,26 +57,9 @@ export function WeCodeProviderBrandPanel({ enabled, modelCount }: WeCodeProvider
     setError(null);
     setNotice(null);
     try {
-      const modelsRes = await zgateService.listModels();
-      if (!modelsRes.ok) {
-        setError(modelsRes.error);
-        return;
-      }
-      // 旧 Key 明文不可再取，重新接入统一新建一把（与欢迎屏登录同策略）。
-      const keyRes = await zgateService.createApiKey("重新接入");
-      if (!keyRes.ok) {
-        setError(keyRes.error);
-        return;
-      }
-      const panelOrigin = await zgateService.getPanelOrigin();
-      const linked = await linkZGateProvider({
-        providerSettingsService,
-        baseUrl: `${panelOrigin.replace(/\/+$/, "")}/v1`,
-        apiKey: keyRes.data.api_key,
-        models: modelsRes.data,
-        existingProviderId: linkedProviderId,
-      });
-      await zgateService.setLinkedProviderId(linked.providerId);
+      // 查/建不限额令牌 → 取明文 → 拉模型（/v1/models 需令牌）→ 覆盖 provider。
+      const linked = await provisionWeCodeAccount({ zgateService, providerSettingsService });
+      setLinkedProviderId(linked.providerId);
       setNotice(
         intl.formatMessage(
           { id: "settings.modelProvider.wecode.relinkDone" },
@@ -89,7 +72,7 @@ export function WeCodeProviderBrandPanel({ enabled, modelCount }: WeCodeProvider
     } finally {
       setBusy(false);
     }
-  }, [zgateService, providerSettingsService, linkedProviderId, intl]);
+  }, [zgateService, providerSettingsService, intl]);
 
   const connected = linkedProviderId !== null;
 

@@ -29,7 +29,7 @@ interface TelemetryErrorAttribution {
 const RATE_LIMIT_MESSAGE_PATTERN =
   /error[_ -]?rate[_ -]?limited|rate[_ -]?limit|too many requests|request higher limits|throttl/iu;
 const BALANCE_MESSAGE_PATTERN =
-  /insufficient\s+(?:balance|funds|credit)|balance\s+(?:is\s+)?(?:insufficient|too\s+low)|余额不足|余额不够/iu;
+  /insufficient\s+(?:balance|funds|credit|user\s+quota)|insufficient_user_quota|balance\s+(?:is\s+)?(?:insufficient|too\s+low)|余额不足|余额不够/iu;
 const PLAN_EXPIRED_MESSAGE_PATTERN = /(?:coding|subscription|套餐|plan).{0,24}(?:expired|到期)/iu;
 const CONTEXT_MESSAGE_PATTERN =
   /context.{0,32}(?:length|window|exceed|limit)|prompt.{0,24}too long|上下文.{0,16}(?:超|限制)/iu;

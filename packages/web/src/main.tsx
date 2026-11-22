@@ -1251,11 +1251,21 @@ export function createHomeOnlyWebRemoteControlServices(): RootServices {
     // WeCode 计费网关是 host 侧服务（网关不带 CORS 头，请求必须走 host）；
     // 手机远控在桥接建立前没有 host，这里让账户相关读取返回「不可用」而不是抛错。
     zgateService: createEmptyHomeOnlyService<RootServices["zgateService"]>({
-      getAuthMethods: async () => ({ ok: false, error: "zgate-unavailable" }),
-      getAccountOverview: async () => ({ ok: false, error: "zgate-unavailable" }),
       hasSavedSession: async () => false,
-      getLinkedProviderId: async () => null,
+      loginByEmail: async () => ({ ok: false, error: "zgate-unavailable" }),
+      logout: async () => {},
+      getAccountOverview: async () => ({ ok: false, error: "zgate-unavailable" }),
+      listModels: async () => ({ ok: false, error: "zgate-unavailable" }),
+      listTokens: async () => ({ ok: false, error: "zgate-unavailable" }),
+      ensureClientToken: async () => ({ ok: false, error: "zgate-unavailable" }),
+      revokeToken: async () => ({ ok: false, error: "zgate-unavailable" }),
+      getNotice: async () => ({ ok: true, data: null }),
+      getUsageReport: async () => ({ ok: false, error: "zgate-unavailable" }),
+      redeemCode: async () => ({ ok: false, error: "zgate-unavailable" }),
       getPanelOrigin: async () => "",
+      setPanelOrigin: async () => ({ ok: false, error: "zgate-unavailable" }),
+      getLinkedProviderId: async () => null,
+      setLinkedProviderId: async () => {},
     }),
     providerSettingsService: createEmptyHomeOnlyService<RootServices["providerSettingsService"]>({
       getView: async () => ({ revision: 0, providers: [] }),

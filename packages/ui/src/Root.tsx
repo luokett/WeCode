@@ -25,6 +25,8 @@ import { useTabPersistence } from "@/hooks/useTabPersistence.js";
 import { useTokenRefresh } from "@/hooks/useTokenRefresh.js";
 import { useWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import { ensureWeCodeTokenMigrated } from "@/lib/wecodeZGateProvision.js";
+import { toast } from "@/components/ui/toast.js";
 import { SSHDialog } from "@/SSHDialog.js";
 import { SettingsPage } from "@/SettingsPage.js";
 import { CodingPlanUpgradeDialogProvider } from "@/settings/CodingPlanUpgradeDialogProvider.js";
@@ -380,15 +382,35 @@ function RootInner({
       if (disposed) return;
       setGateSessionRestored(saved);
       if (!saved) return;
-      // 后台校验一次：只有网关明确否定凭据（token 已被清）才弹重登；
+      // 后台校验一次：只有网关明确否定凭据（refresh 被拒）才弹重登；
       // 网络抖动保持会话有效（getAccountOverview 内部已区分网络失败与凭据拒绝）。
+      let authenticated = false;
       try {
         const overview = await services.zgateService.getAccountOverview();
-        if (!disposed && overview.ok && overview.data === null) {
+        if (!disposed && overview.ok) authenticated = true;
+        if (
+          !disposed &&
+          !overview.ok &&
+          /登录已过期|未登录|401|403/.test(overview.error)
+        ) {
           setWelcomeScreenOpenReason("session-expired");
         }
       } catch {
         // 后台校验失败不阻塞启动。
+      }
+      if (!authenticated || disposed) return;
+      // New API 迁移：老 sk-zg 密钥 → 不限额令牌，全程静默换钥；
+      // 失败不阻塞启动（下次启动重试），连续失败才提示重新接入。
+      try {
+        const result = await ensureWeCodeTokenMigrated({
+          zgateService: services.zgateService,
+          providerSettingsService: services.providerSettingsService,
+        });
+        if (!disposed && result.status === "failed") {
+          toast(intl.formatMessage({ id: "settings.accountBilling.migrationFailed" }));
+        }
+      } catch {
+        // 换钥失败静默：不阻塞启动。
       }
     })();
     return () => {

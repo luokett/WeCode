@@ -1,27 +1,30 @@
+/* oxlint-disable eslint(max-lines) -- 单一服务实现：鉴权/refresh/令牌/用量集中在一个适配层，拆分收益低于维护成本。 */
 /**
- * WeCode 计费网关账户服务实现（自有文件；移植官方更新时不要被覆盖）。
+ * WeCode 账户中心服务实现（自有文件；移植官方更新时不要被覆盖）。
  *
- * 网关是自建 Cloudflare Worker（默认 https://api.luonew.fun），接口不带 CORS 头，
- * 因此请求在 host 侧发起：复用 host 的 apiClient（代理跟随设置页、有超时与错误分类），
- * token 存本地加密凭据库（credentialService），渲染层不接触明文以外的凭据处理。
+ * 后端：New API（QuantumNous/new-api，域名仍 https://api.luonew.fun）。
+ * 请求发生在 host 侧（复用 apiClient：跟随设置页代理、有超时与错误分类），
+ * refresh cookie / 用户 id / 账户令牌存本地加密凭据库，渲染层不接触明文凭据。
+ *
+ * 鉴权要点（联调实测）：
+ * - 登录：POST /api/user/login {username, password} → data.access_token（JWT 15 分钟）
+ *   + Set-Cookie: new_api_refresh；host 的 fetch 不自动存 cookie，这里手动捕获持久化。
+ * - /api/*：Authorization: Bearer <access_token> + New-Api-User: <user_id>（缺一即 401）。
+ * - 401：POST /api/user/auth/refresh（回放 refresh cookie）→ 重放原请求一次。
+ * - /v1/*：Authorization: Bearer sk-<48 位账户令牌>（不是 access_token）。
  */
-import { ApiError, type ApiClient } from "@zcode/shared";
+import type { ApiClient } from "@zcode/shared";
 import type {
   ZGateAccountOverview,
-  ZGateAnnouncement,
-  ZGateApiKey,
-  ZGateAuthMethods,
-  ZGateCreatedApiKey,
+  ZGateApiToken,
+  ZGateCreatedToken,
   ZGateEmailLoginInput,
-  ZGateEmailRegisterInput,
   ZGateModelDescriptor,
-  ZGateRechargePlans,
-  ZGateRechargeRequest,
   ZGateRedeemResult,
-  ZGateUsageReport,
   ZGateResult,
-  ZGateSendCodeInput,
   ZGateSession,
+  ZGateUsageReport,
+  ZGateUsageReportRow,
   ZGateUser,
 } from "@zcode/shared";
 import type { ICredentialService } from "../credential/credential.js";
@@ -29,54 +32,41 @@ import { createServiceLogger } from "../logger/serviceLogger.js";
 import type { IZGateService } from "./zgate.js";
 
 const DEFAULT_PANEL_ORIGIN = "https://api.luonew.fun";
-/**
- * 网关地址与 token 都存在本地加密凭据库（key-value 语义足够）。
- * 刻意不放进官方 AppSettings：那是严格类型，加字段要改官方文件，徒增合并冲突面。
- */
 const PANEL_ORIGIN_CREDENTIAL_KEY = "wecode:zgate:origin";
-const ZGATE_TOKEN_KEY = "wecode:zgate:token";
-/** 已接入的 provider ID，避免重复「一键接入」建出多份配置 */
+/** 登录 refresh cookie（New API: new_api_refresh=<uuid>），持久化以便重启自动恢复 */
+const REFRESH_COOKIE_KEY = "wecode:newapi:refresh";
+/** 登录用户快照（JSON），用于 refresh 后补 New-Api-User 与界面展示 */
+const SESSION_USER_KEY = "wecode:newapi:user";
+/** 账户令牌（sk-<48 位>）；/v1/models 鉴权与换钥时用 */
+const CLIENT_KEY_KEY = "wecode:newapi:clientKey";
 const LINKED_PROVIDER_KEY = "wecode:zgate:linkedProvider";
 const REQUEST_TIMEOUT_MS = 15_000;
+/** access_token 15 分钟有效，提前 2 分钟主动刷新 */
+const ACCESS_REFRESH_MARGIN_MS = 2 * 60_000;
+const ACCESS_FALLBACK_TTL_MS = 15 * 60_000;
+const USAGE_PAGE_SIZE = 100;
 const log = createServiceLogger("zgate");
 
-interface ZGateServiceOptions {
+export interface ZGateServiceOptions {
   apiClient: ApiClient;
-  credentialService: Pick<ICredentialService, "load" | "save" | "delete">;
+  credentialService: ICredentialService;
   defaultOrigin?: string;
 }
 
-/** 网关业务错误（携带 HTTP 状态，便于区分凭据失效） */
-class ZGateApiError extends Error {
-  constructor(
-    message: string,
-    readonly status?: number,
-  ) {
-    super(message);
-    this.name = "ZGateApiError";
-  }
+interface SessionState {
+  accessToken: string;
+  userId: string;
+  expiresAtMs: number;
 }
 
-/**
- * 网络层失败（host 进程 fetch 不读系统代理，偶发 fetch failed / timeout）。
- * 这类失败必须与「凭据被服务端拒绝」区分：前者要重试且不能清登录态。
- */
-function isNetworkFailure(message: string): boolean {
-  return /fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|aborted|timeout/i.test(
-    message,
-  );
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
 }
 
-/** 服务端明确否定凭据（401/403 或会话过期文案），只有这时才清本地 token。 */
-function isCredentialRejected(message: string): boolean {
-  return /401|403|未登录|会话已过期|token/i.test(message) && !isNetworkFailure(message);
-}
-
-function normalizeOrigin(raw: string | undefined): string | null {
-  const trimmed = raw?.trim() ?? "";
-  if (!trimmed) return null;
+function normalizeOrigin(value: string | null | undefined): string | null {
+  if (!value) return null;
   try {
-    const url = new URL(trimmed);
+    const url = new URL(value.trim());
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
     return url.origin;
   } catch {
@@ -84,14 +74,79 @@ function normalizeOrigin(raw: string | undefined): string | null {
   }
 }
 
+function mapUser(raw: unknown): ZGateUser | null {
+  const r = asRecord(raw);
+  if (!r || r.id === undefined || r.id === null) return null;
+  return {
+    id: typeof r.id === "number" ? r.id : String(r.id),
+    username: typeof r.username === "string" ? r.username : "",
+    email: typeof r.email === "string" ? r.email : null,
+    display_name: typeof r.display_name === "string" ? r.display_name : null,
+    group: typeof r.group === "string" ? r.group : null,
+    status: (r.status as string | number | null | undefined) ?? null,
+  };
+}
+
+/** New API 的 access_expires_at 可能是秒或毫秒，统一归一化成毫秒时间戳。 */
+function normalizeExpiry(value: unknown, fallbackMs: number): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return Date.now() + fallbackMs;
+  return n < 1e12 ? n * 1000 : n;
+}
+
+function readSetCookies(res: Response): string[] {
+  const headers = res.headers as Headers & { getSetCookie?: () => string[] };
+  if (typeof headers.getSetCookie === "function") {
+    return headers.getSetCookie();
+  }
+  const raw = headers.get("set-cookie");
+  return raw ? [raw] : [];
+}
+
+/** 从 Set-Cookie 里找出 new_api_refresh，拼回可直接回放的 Cookie 头。 */
+function extractRefreshCookie(cookies: readonly string[]): string | null {
+  for (const cookie of cookies) {
+    const match = /(?:^|[;,\s])new_api_refresh=([^;,\s]+)/.exec(cookie);
+    if (match?.[1]) return `new_api_refresh=${match[1]}`;
+  }
+  return null;
+}
+
+function extractErrorMessage(payload: unknown, status: number): string {
+  const record = asRecord(payload);
+  const error = asRecord(record?.error);
+  const message =
+    (typeof error?.message === "string" && error.message) ||
+    (typeof record?.message === "string" && record.message) ||
+    (typeof record?.error === "string" && record.error) ||
+    "";
+  return message || (status ? `HTTP ${status}` : "请求失败");
+}
+
+function toNumber(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function formatLocalDay(ms: number): string {
+  const date = new Date(ms);
+  const pad = (v: number) => String(v).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 export function createZGateService(options: ZGateServiceOptions): IZGateService {
   const fallbackOrigin = options.defaultOrigin ?? DEFAULT_PANEL_ORIGIN;
+  let currentSession: SessionState | null = null;
+  let inflightRefresh: Promise<boolean> | null = null;
 
   async function resolveOrigin(): Promise<string> {
-    // 优先级：用户设置的地址 > 默认地址。
     try {
       const stored = await options.credentialService.load(PANEL_ORIGIN_CREDENTIAL_KEY);
-      const configured = normalizeOrigin(stored ?? undefined);
+      const configured = normalizeOrigin(stored);
       if (configured) return configured;
     } catch (error) {
       log.warn(undefined, "读取网关地址失败，使用默认值", { error });
@@ -99,310 +154,503 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
     return normalizeOrigin(fallbackOrigin) ?? DEFAULT_PANEL_ORIGIN;
   }
 
-  async function readToken(): Promise<string | null> {
-    const raw = await options.credentialService.load(ZGATE_TOKEN_KEY);
-    const token = raw?.trim() ?? "";
-    return token || null;
-  }
-
-  /** 发起网关请求；把网络/业务错误统一收敛成 ZGateResult */
-  async function call<T>(
-    path: string,
-    init: { method?: string; body?: unknown; token?: string | null } = {},
-  ): Promise<ZGateResult<T>> {
-    const origin = await resolveOrigin();
-    const url = `${origin}${path}`;
-    const token = init.token === undefined ? await readToken() : init.token;
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (token) headers.authorization = `Bearer ${token}`;
-
+  async function readCredential(key: string): Promise<string | null> {
     try {
-      const response = await options.apiClient.request(url, {
-        method: init.method ?? "GET",
-        headers,
-        timeoutMs: REQUEST_TIMEOUT_MS,
-        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-      });
-      const text = await response.text();
-      let payload: unknown = null;
-      try {
-        payload = text ? JSON.parse(text) : null;
-      } catch {
-        payload = null;
-      }
-      if (!response.ok) {
-        const message =
-          (payload && typeof payload === "object" && "error" in payload
-            ? String((payload as { error: unknown }).error)
-            : "") || `HTTP ${response.status}`;
-        throw new ZGateApiError(message, response.status);
-      }
-      return { ok: true, data: payload as T };
-    } catch (error) {
-      const message =
-        error instanceof ApiError || error instanceof ZGateApiError
-          ? error.message
-          : error instanceof Error
-            ? error.message
-            : String(error);
-      log.warn(undefined, "网关请求失败", { path, message });
-      return { ok: false, error: message };
+      const raw = await options.credentialService.load(key);
+      const value = raw?.trim() ?? "";
+      return value || null;
+    } catch {
+      return null;
     }
   }
 
+  async function saveCredential(key: string, value: string): Promise<void> {
+    await options.credentialService.save(key, value);
+  }
+
+  async function readCachedUser(): Promise<ZGateUser | null> {
+    const raw = await readCredential(SESSION_USER_KEY);
+    if (!raw) return null;
+    try {
+      return mapUser(JSON.parse(raw));
+    } catch {
+      return null;
+    }
+  }
+
+  function setSession(next: SessionState | null): void {
+    currentSession = next;
+  }
+
+  interface RawInit {
+    method?: string;
+    body?: unknown;
+    headers?: Record<string, string>;
+  }
+
+  /** 极薄的一层 HTTP：拼 origin、序列化 body、解析 JSON，不做鉴权决策。 */
+  async function rawRequest(
+    path: string,
+    init: RawInit = {},
+  ): Promise<{ res: Response; payload: unknown }> {
+    const origin = await resolveOrigin();
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    Object.assign(headers, init.headers ?? {});
+    const res = await options.apiClient.request(`${origin}${path}`, {
+      method: init.method ?? "GET",
+      headers,
+      timeoutMs: REQUEST_TIMEOUT_MS,
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    });
+    const text = await res.text();
+    let payload: unknown = null;
+    try {
+      payload = text ? JSON.parse(text) : null;
+    } catch {
+      payload = null;
+    }
+    return { res, payload };
+  }
+
+  /** 用 refresh cookie 换新的 access_token（并轮换 refresh cookie）。 */
+  async function refreshSession(): Promise<boolean> {
+    if (inflightRefresh) return inflightRefresh;
+    inflightRefresh = (async () => {
+      try {
+        const cookie = await readCredential(REFRESH_COOKIE_KEY);
+        if (!cookie) {
+          setSession(null);
+          return false;
+        }
+        const { res, payload } = await rawRequest("/api/user/auth/refresh", {
+          method: "POST",
+          headers: { cookie },
+        });
+        const nextCookie = extractRefreshCookie(readSetCookies(res));
+        if (nextCookie) await saveCredential(REFRESH_COOKIE_KEY, nextCookie);
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            log.warn(undefined, "refresh 会话被服务端拒绝，需要重新登录", {
+              status: res.status,
+            });
+            setSession(null);
+          }
+          return false;
+        }
+        const envelope = asRecord(payload);
+        if (envelope?.success === false) {
+          setSession(null);
+          return false;
+        }
+        const data = asRecord(envelope?.data) ?? {};
+        const accessToken = typeof data.access_token === "string" ? data.access_token : "";
+        if (!accessToken) {
+          setSession(null);
+          return false;
+        }
+        const user = mapUser(data.user) ?? (await readCachedUser());
+        if (!user) {
+          setSession(null);
+          return false;
+        }
+        await saveCredential(SESSION_USER_KEY, JSON.stringify(user));
+        setSession({
+          accessToken,
+          userId: String(user.id),
+          expiresAtMs: normalizeExpiry(data.access_expires_at, ACCESS_FALLBACK_TTL_MS),
+        });
+        return true;
+      } catch (error) {
+        log.warn(undefined, "刷新登录态失败（网络类，保留会话）", { error });
+        return false;
+      } finally {
+        inflightRefresh = null;
+      }
+    })();
+    return inflightRefresh;
+  }
+
+  /** 保证有一个可用的 access_token；快到期时提前刷新。 */
+  async function ensureSession(force = false): Promise<boolean> {
+    if (
+      !force &&
+      currentSession &&
+      currentSession.expiresAtMs - ACCESS_REFRESH_MARGIN_MS > Date.now()
+    ) {
+      return true;
+    }
+    if (!(await readCredential(REFRESH_COOKIE_KEY))) {
+      setSession(null);
+      return false;
+    }
+    return refreshSession();
+  }
+
+  /** 鉴权请求：401 时用 refresh cookie 换新 token 并重放一次。 */
+  async function apiCall<T>(
+    path: string,
+    init: { method?: string; body?: unknown } = {},
+  ): Promise<ZGateResult<T>> {
+    let retried = false;
+    for (;;) {
+      const ok = await ensureSession(retried);
+      const session = currentSession;
+      if (!ok || !session) {
+        return { ok: false, error: "登录已过期，请重新登录" };
+      }
+      try {
+        const { res, payload } = await rawRequest(path, {
+          method: init.method,
+          body: init.body,
+          headers: {
+            authorization: `Bearer ${session.accessToken}`,
+            "new-api-user": session.userId,
+          },
+        });
+        if (res.status === 401 && !retried) {
+          retried = true;
+          await ensureSession(true);
+          continue;
+        }
+        if (!res.ok) {
+          return { ok: false, error: extractErrorMessage(payload, res.status) };
+        }
+        const envelope = asRecord(payload);
+        if (envelope?.success === false) {
+          return {
+            ok: false,
+            error: (typeof envelope.message === "string" && envelope.message) || "请求失败",
+          };
+        }
+        return {
+          ok: true,
+          data: (envelope && "data" in envelope ? envelope.data : payload) as T,
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        log.warn(undefined, "账户请求失败", { path, message });
+        return { ok: false, error: message };
+      }
+    }
+  }
+
+  async function fetchTokenKey(tokenId: number): Promise<ZGateResult<string>> {
+    const res = await apiCall<{ key?: unknown }>(`/api/token/${tokenId}/key`, {
+      method: "POST",
+    });
+    if (!res.ok) return res;
+    const raw = typeof res.data?.key === "string" ? res.data.key.trim() : "";
+    if (!raw) return { ok: false, error: "令牌明文获取失败" };
+    return { ok: true, data: raw.startsWith("sk-") ? raw : `sk-${raw}` };
+  }
+
   return {
-    async getAuthMethods() {
-      const res = await call<{
-        email_enabled?: boolean;
-        invite_required?: boolean;
-        mail_configured?: boolean;
-      }>("/api/auth/methods", { token: null });
-      if (!res.ok) return res;
-      return {
-        ok: true,
-        data: {
-          email_enabled: res.data.email_enabled === true,
-          invite_required: res.data.invite_required === true,
-          mail_configured: res.data.mail_configured === true,
-        },
-      };
-    },
-
-    async sendRegisterCode(input: ZGateSendCodeInput) {
-      const res = await call<unknown>("/api/auth/email/send-code", {
-        method: "POST",
-        body: { email: input.email.trim().toLowerCase(), invite_code: input.inviteCode.trim() },
-        token: null,
-      });
-      return res.ok ? { ok: true, data: { sent: true } } : res;
-    },
-
-    async registerByEmail(input: ZGateEmailRegisterInput) {
-      const res = await call<{ token?: string; user?: ZGateUser }>("/api/auth/email/register", {
-        method: "POST",
-        body: {
-          email: input.email.trim().toLowerCase(),
-          password: input.password,
-          code: input.code.trim(),
-          invite_code: input.inviteCode.trim(),
-        },
-        token: null,
-      });
-      if (!res.ok) return res;
-      return persistSession(res.data);
+    async hasSavedSession() {
+      // 只读本地凭据：重启自动恢复的判定不能依赖网络。
+      return (await readCredential(REFRESH_COOKIE_KEY)) !== null;
     },
 
     async loginByEmail(input: ZGateEmailLoginInput) {
-      const res = await call<{ token?: string; user?: ZGateUser }>("/api/auth/email/login", {
-        method: "POST",
-        body: { email: input.email.trim().toLowerCase(), password: input.password },
-        token: null,
-      });
-      if (!res.ok) return res;
-      return persistSession(res.data);
-    },
-
-    async hasSavedSession() {
-      // 只读本地凭据：重启自动登录的判定不能依赖网络（网关偶发抖动时不能把用户踢回登录页）。
-      return (await readToken()) !== null;
-    },
-
-    async getAccountOverview() {
-      const token = await readToken();
-      if (!token) return { ok: true, data: null };
-      // 网络抖动重试：host 进程的 fetch 不读系统代理，偶发 fetch failed
-      // 会让面板误显示「未登录」，这里对网络类错误重试两次再放弃。
-      let res = await call<{ user?: ZGateUser; summary?: ZGateAccountOverview["summary"] }>(
-        "/api/user/me",
-      );
-      for (let attempt = 0; attempt < 2 && !res.ok; attempt += 1) {
-        if (!isNetworkFailure(res.error)) break;
-        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
-        res = await call<{ user?: ZGateUser; summary?: ZGateAccountOverview["summary"] }>(
-          "/api/user/me",
-        );
-      }
-      if (!res.ok) {
-        // 只有服务端明确否定凭据时才清本地会话；网络失败必须保留，
-        // 否则一次抖动就把用户踢成未登录态（用户实际遇到的 bug）。
-        if (isCredentialRejected(res.error)) {
-          await options.credentialService.delete(ZGATE_TOKEN_KEY);
-          return { ok: true, data: null };
-        }
-        return res;
-      }
-      if (!res.data?.user) return { ok: true, data: null };
-      return {
-        ok: true,
-        data: {
-          user: res.data.user,
-          summary:
-            res.data.summary ?? { requests: 0, input_tokens: 0, output_tokens: 0, cost: 0 },
-        },
-      };
-    },
-
-    async getRechargePlans() {
-      return call<ZGateRechargePlans>("/api/user/plans");
-    },
-
-    async submitRechargeRequest(input: { amountCents: number; note?: string }) {
-      return call<{ id: string }>("/api/user/recharge-requests", {
-        method: "POST",
-        body: { amount_cents: Math.round(input.amountCents), note: input.note?.trim() || null },
-      });
-    },
-
-    async listMyRechargeRequests() {
-      const res = await call<{ requests?: ZGateRechargeRequest[] }>("/api/user/recharge-requests");
-      return res.ok ? { ok: true, data: res.data.requests ?? [] } : res;
-    },
-
-    async getUsageSummary(days: number) {
-      const safeDays = Math.min(90, Math.max(1, Math.floor(Number(days) || 7)));
-      return call<ZGateUsageReport>(`/api/user/usage/summary?days=${safeDays}`);
-    },
-
-    async listAnnouncements() {
-      const res = await call<{ announcements?: ZGateAnnouncement[] }>("/api/user/announcements");
-      return res.ok ? { ok: true, data: res.data.announcements ?? [] } : res;
-    },
-
-    async markAnnouncementRead(id: string) {
-      const res = await call<{ ok?: boolean }>(
-        `/api/user/announcements/${encodeURIComponent(id)}/read`,
-        { method: "POST" },
-      );
-      return res.ok ? { ok: true, data: { ok: true } } : res;
-    },
-
-    async getPayQrDataUrl() {
-      // 收款码接口要求登录（防外站盗链），<img> 直连带不了鉴权头，
-      // 所以在 host 侧带 token 拉图片并转成 data URL 交给渲染层。
-      const token = await readToken();
-      if (!token) return { ok: false, error: "未登录" };
-      const origin = await resolveOrigin();
       try {
-        const response = await options.apiClient.request(`${origin}/api/user/pay-qr`, {
-          method: "GET",
-          headers: { authorization: `Bearer ${token}` },
-          timeoutMs: REQUEST_TIMEOUT_MS,
+        const { res, payload } = await rawRequest("/api/user/login", {
+          method: "POST",
+          body: { username: input.email.trim(), password: input.password },
         });
-        if (!response.ok) {
-          const text = await response.text();
-          let message = `HTTP ${response.status}`;
-          try {
-            const parsed = JSON.parse(text);
-            if (parsed && typeof parsed.error === "string") message = parsed.error;
-          } catch {
-            /* 非 JSON 错误体，保留状态码文案 */
-          }
-          return { ok: false, error: message };
+        if (!res.ok) {
+          return { ok: false, error: extractErrorMessage(payload, res.status) };
         }
-        const mime = response.headers.get("content-type") ?? "image/png";
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        let binary = "";
-        const chunkSize = 0x8000;
-        for (let i = 0; i < bytes.length; i += chunkSize) {
-          binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+        const envelope = asRecord(payload);
+        if (envelope?.success === false) {
+          return {
+            ok: false,
+            error:
+              (typeof envelope.message === "string" && envelope.message) ||
+              "登录失败，请检查账号密码",
+          };
         }
-        return { ok: true, data: `data:${mime};base64,${btoa(binary)}` };
+        const data = asRecord(envelope?.data) ?? {};
+        const user = mapUser(data.user);
+        const accessToken = typeof data.access_token === "string" ? data.access_token : "";
+        if (!user || !accessToken) {
+          return { ok: false, error: "登录响应无效" };
+        }
+        const refreshCookie = extractRefreshCookie(readSetCookies(res));
+        if (refreshCookie) await saveCredential(REFRESH_COOKIE_KEY, refreshCookie);
+        await saveCredential(SESSION_USER_KEY, JSON.stringify(user));
+        setSession({
+          accessToken,
+          userId: String(user.id),
+          expiresAtMs: normalizeExpiry(data.access_expires_at, ACCESS_FALLBACK_TTL_MS),
+        });
+        return { ok: true, data: { user } satisfies ZGateSession };
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : String(error);
-        log.warn(undefined, "拉取收款码失败", { message });
+        const message = error instanceof Error ? error.message : String(error);
+        log.warn(undefined, "登录请求失败", { message });
         return { ok: false, error: message };
       }
     },
 
-    async redeemCode(code: string) {
-      return call<ZGateRedeemResult>("/api/user/redeem", {
-        method: "POST",
-        body: { code: code.trim() },
-      });
-    },
-
-    async listApiKeys() {
-      const res = await call<{ keys?: ZGateApiKey[] }>("/api/user/keys");
-      return res.ok ? { ok: true, data: res.data.keys ?? [] } : res;
-    },
-
-    async createApiKey(name: string) {
-      return call<ZGateCreatedApiKey>("/api/user/keys", {
-        method: "POST",
-        body: { name: name.trim() || "新密钥" },
-      });
-    },
-
-    async revokeApiKey(id: string) {
-      const res = await call<unknown>(`/api/user/keys/${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
-      return res.ok ? { ok: true, data: { ok: true } } : res;
-    },
-
     async logout() {
-      await options.credentialService.delete(ZGATE_TOKEN_KEY);
+      setSession(null);
+      await options.credentialService.delete(REFRESH_COOKIE_KEY);
+      await options.credentialService.delete(SESSION_USER_KEY);
+    },
+
+    async getAccountOverview() {
+      const res = await apiCall<Record<string, unknown>>("/api/user/self");
+      if (!res.ok) return res;
+      const user = mapUser(res.data);
+      if (!user) return { ok: false, error: "账户信息无效" };
+      await saveCredential(SESSION_USER_KEY, JSON.stringify(user));
+      const overview: ZGateAccountOverview = {
+        user,
+        quotaUnits: toNumber(res.data.quota),
+        usedQuotaUnits: toNumber(res.data.used_quota),
+        requestCount: toNumber(res.data.request_count),
+      };
+      return { ok: true, data: overview };
+    },
+
+    async listModels() {
+      const apiKey = await readCredential(CLIENT_KEY_KEY);
+      if (!apiKey) {
+        return { ok: false, error: "尚未接入 WeCode（请先登录）" };
+      }
+      try {
+        const origin = await resolveOrigin();
+        const res = await options.apiClient.request(`${origin}/v1/models`, {
+          method: "GET",
+          headers: { authorization: `Bearer ${apiKey}` },
+          timeoutMs: REQUEST_TIMEOUT_MS,
+        });
+        const text = await res.text();
+        let payload: unknown = null;
+        try {
+          payload = text ? JSON.parse(text) : null;
+        } catch {
+          payload = null;
+        }
+        if (!res.ok) {
+          const error =
+            res.status === 401
+              ? "账户令牌已失效，请重新接入"
+              : extractErrorMessage(payload, res.status);
+          return { ok: false, error };
+        }
+        const data = asRecord(payload);
+        const list = Array.isArray(data?.data) ? (data.data as unknown[]) : [];
+        const models = list
+          .map((item) => {
+            const record = asRecord(item);
+            const id = record && typeof record.id === "string" ? record.id.trim() : "";
+            return id
+              ? ({ id, object: "model", owned_by: "wecode" } satisfies ZGateModelDescriptor)
+              : null;
+          })
+          .filter((item): item is ZGateModelDescriptor => item !== null);
+        return { ok: true, data: models };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        log.warn(undefined, "拉取模型清单失败", { message });
+        return { ok: false, error: message };
+      }
+    },
+
+    async listTokens() {
+      const res = await apiCall<{ items?: unknown[] }>("/api/token/?p=0&size=100");
+      if (!res.ok) return res;
+      const items = Array.isArray(res.data?.items) ? res.data.items : [];
+      const tokens = items
+        .map((item) => {
+          const record = asRecord(item);
+          const id = toNumber(record?.id);
+          if (!record || !id) return null;
+          return {
+            id,
+            name: typeof record.name === "string" ? record.name : "",
+            keyMasked: typeof record.key === "string" ? record.key : "",
+            unlimitedQuota: record.unlimited_quota === true,
+            expiredTime: toNumber(record.expired_time),
+            createdTime: toNumber(record.created_time),
+            status: toNumber(record.status),
+          } satisfies ZGateApiToken;
+        })
+        .filter((item): item is ZGateApiToken => item !== null);
+      return { ok: true, data: tokens };
+    },
+
+    async ensureClientToken(name: string) {
+      const trimmedName = name.trim() || "WeCode 客户端";
+      const listed = await this.listTokens();
+      if (!listed.ok) return listed;
+      const existing = listed.data
+        .filter((token) => token.name === trimmedName)
+        .sort((a, b) => b.id - a.id)[0];
+      if (existing) {
+        const secret = await fetchTokenKey(existing.id);
+        if (secret.ok) {
+          await saveCredential(CLIENT_KEY_KEY, secret.data);
+          return {
+            ok: true,
+            data: { tokenId: existing.id, apiKey: secret.data } satisfies ZGateCreatedToken,
+          };
+        }
+      }
+      const created = await apiCall<unknown>("/api/token/", {
+        method: "POST",
+        body: {
+          name: trimmedName,
+          remain_quota: 0,
+          expired_time: -1,
+          unlimited_quota: true,
+        },
+      });
+      if (!created.ok) return created;
+      const relisted = await this.listTokens();
+      if (!relisted.ok) return relisted;
+      const createdToken = relisted.data
+        .filter((token) => token.name === trimmedName)
+        .sort((a, b) => b.id - a.id)[0];
+      if (!createdToken) {
+        return { ok: false, error: "令牌创建后未找到，请重试" };
+      }
+      const secret = await fetchTokenKey(createdToken.id);
+      if (!secret.ok) return secret;
+      await saveCredential(CLIENT_KEY_KEY, secret.data);
+      log.info(undefined, "已创建 WeCode 账户令牌", { tokenId: createdToken.id });
+      return {
+        ok: true,
+        data: { tokenId: createdToken.id, apiKey: secret.data } satisfies ZGateCreatedToken,
+      };
+    },
+
+    async revokeToken(tokenId: number) {
+      const res = await apiCall<unknown>(`/api/token/${tokenId}`, { method: "DELETE" });
+      if (!res.ok) return res;
+      return { ok: true, data: { ok: true } };
+    },
+
+    async getNotice() {
+      try {
+        const { res, payload } = await rawRequest("/api/notice");
+        if (!res.ok) {
+          return { ok: false, error: extractErrorMessage(payload, res.status) };
+        }
+        const envelope = asRecord(payload);
+        const data = envelope ? envelope.data : payload;
+        const html = typeof data === "string" ? data : "";
+        return { ok: true, data: html.trim() ? html : null };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        log.warn(undefined, "拉取站内公告失败", { message });
+        return { ok: false, error: message };
+      }
+    },
+
+    async getUsageReport(days: number) {
+      const safeDays = Math.min(90, Math.max(1, Math.floor(Number(days) || 7)));
+      const startTimestamp = Math.floor(Date.now() / 1000) - safeDays * 86_400;
+      const res = await apiCall<{ items?: unknown[]; total?: unknown }>(
+        `/api/log/self?p=0&page_size=${USAGE_PAGE_SIZE}&type=2&start_timestamp=${startTimestamp}`,
+      );
+      if (!res.ok) return res;
+      const items = Array.isArray(res.data?.items) ? res.data.items : [];
+      interface Accumulator {
+        day: string;
+        model: string | null;
+        requests: number;
+        inputTokens: number;
+        outputTokens: number;
+        quotaUnits: number;
+      }
+      const buckets = new Map<string, Accumulator>();
+      for (const item of items) {
+        const record = asRecord(item);
+        if (!record) continue;
+        const createdAt = toNumber(record.created_at);
+        if (createdAt <= 0) continue;
+        const day = formatLocalDay(createdAt * 1000);
+        const model =
+          typeof record.model_name === "string" && record.model_name.trim()
+            ? record.model_name.trim()
+            : null;
+        const key = `${day}\u0000${model ?? ""}`;
+        const bucket =
+          buckets.get(key) ??
+          {
+            day,
+            model,
+            requests: 0,
+            inputTokens: 0,
+            outputTokens: 0,
+            quotaUnits: 0,
+          };
+        bucket.requests += 1;
+        bucket.inputTokens += toNumber(record.prompt_tokens);
+        bucket.outputTokens += toNumber(record.completion_tokens);
+        bucket.quotaUnits += toNumber(record.quota);
+        buckets.set(key, bucket);
+      }
+      const rows: ZGateUsageReportRow[] = [...buckets.values()]
+        .map((bucket) => ({
+          day: bucket.day,
+          model: bucket.model,
+          requests: bucket.requests,
+          inputTokens: bucket.inputTokens,
+          outputTokens: bucket.outputTokens,
+          costCredits: round2(bucket.quotaUnits / 100),
+        }))
+        .sort((a, b) => (a.day === b.day ? b.costCredits - a.costCredits : a.day < b.day ? 1 : -1));
+      const totalRequests = toNumber(res.data?.total) || items.length;
+      const report: ZGateUsageReport = {
+        days: safeDays,
+        rows,
+        totalRequests,
+        totalCredits: round2(rows.reduce((sum, row) => sum + row.costCredits, 0)),
+        truncated: totalRequests > items.length,
+      };
+      return { ok: true, data: report };
+    },
+
+    async redeemCode(code: string) {
+      const trimmed = code.trim();
+      if (!trimmed) return { ok: false, error: "请输入兑换码" };
+      const res = await apiCall<unknown>("/api/user/topup", {
+        method: "POST",
+        body: { key: trimmed },
+      });
+      if (!res.ok) return res;
+      return { ok: true, data: { message: "兑换成功" } satisfies ZGateRedeemResult };
     },
 
     async getPanelOrigin() {
       return resolveOrigin();
     },
 
-    async listModels() {
-      // /v1/models 是公开接口，不需要 token。
-      const res = await call<{ data?: ZGateModelDescriptor[] }>("/v1/models", { token: null });
-      if (!res.ok) return res;
-      const list = Array.isArray(res.data?.data) ? res.data.data : [];
-      return {
-        ok: true,
-        data: list.filter(
-          (item): item is ZGateModelDescriptor =>
-            typeof item?.id === "string" && item.id.trim() !== "",
-        ),
-      };
-    },
-
-    async getLinkedProviderId() {
-      const raw = await options.credentialService.load(LINKED_PROVIDER_KEY);
-      const value = raw?.trim() ?? "";
-      return value || null;
-    },
-
-    async setLinkedProviderId(providerId: string | null) {
-      const value = providerId?.trim() ?? "";
-      if (value) {
-        await options.credentialService.save(LINKED_PROVIDER_KEY, value);
-      } else {
-        await options.credentialService.delete(LINKED_PROVIDER_KEY);
-      }
-    },
-
     async setPanelOrigin(origin: string) {
       const normalized = normalizeOrigin(origin);
-      if (!normalized) {
-        return { ok: false, error: "invalid-origin" };
-      }
+      if (!normalized) return { ok: false, error: "invalid-origin" };
       try {
-        await options.credentialService.save(PANEL_ORIGIN_CREDENTIAL_KEY, normalized);
+        await saveCredential(PANEL_ORIGIN_CREDENTIAL_KEY, normalized);
       } catch (error) {
         log.warn(undefined, "写入网关地址失败", { error });
         return { ok: false, error: "save-failed" };
       }
       return { ok: true, data: { origin: normalized } };
     },
-  };
 
-  /** 保存会话 token 并返回会话 */
-  async function persistSession(payload: {
-    token?: string;
-    user?: ZGateUser;
-  }): Promise<ZGateResult<ZGateSession>> {
-    const token = payload.token?.trim() ?? "";
-    if (!token || !payload.user) {
-      return { ok: false, error: "网关返回的会话无效" };
-    }
-    await options.credentialService.save(ZGATE_TOKEN_KEY, token);
-    return { ok: true, data: { token, user: payload.user } };
-  }
+    async getLinkedProviderId() {
+      const value = await readCredential(LINKED_PROVIDER_KEY);
+      return value || null;
+    },
+
+    async setLinkedProviderId(providerId: string | null) {
+      const value = providerId?.trim() ?? "";
+      if (value) {
+        await saveCredential(LINKED_PROVIDER_KEY, value);
+      } else {
+        await options.credentialService.delete(LINKED_PROVIDER_KEY);
+      }
+    },
+  };
 }

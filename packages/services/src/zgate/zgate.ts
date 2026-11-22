@@ -1,105 +1,75 @@
 /**
- * WeCode 计费网关账户服务（自有文件；移植官方更新时不要被覆盖）。
+ * WeCode 账户中心服务（自有文件；移植官方更新时不要被覆盖）。
  *
- * 为什么放在 host 侧：网关（Cloudflare Worker）接口不带 CORS 头，渲染进程无法直连；
- * 且用户 token 应加密存本地凭据库。渲染层只经 RPC 调用本服务。
+ * 后端：New API（QuantumNous/new-api，域名仍 https://api.luonew.fun）。
+ * 鉴权契约（联调实测）：
+ * - 登录 POST /api/user/login {username, password} → data.access_token（JWT，15 分钟）
+ *   + Set-Cookie: new_api_refresh（host 侧 fetch 不存 cookie，需手动捕获持久化）
+ * - 所有 /api/* 请求：Authorization: Bearer <access_token> + New-Api-User: <user_id>
+ * - access_token 过期：POST /api/user/auth/refresh（回放 refresh cookie）→ 重放原请求
+ * - 模型接口 /v1/*：Authorization: Bearer sk-<48 位账户令牌>
  */
 import type {
   ZGateAccountOverview,
-  ZGateAnnouncement,
-  ZGateApiKey,
-  ZGateAuthMethods,
-  ZGateCreatedApiKey,
+  ZGateApiToken,
+  ZGateCreatedToken,
   ZGateEmailLoginInput,
-  ZGateEmailRegisterInput,
   ZGateModelDescriptor,
-  ZGateRechargePlans,
-  ZGateRechargeRequest,
   ZGateRedeemResult,
   ZGateResult,
-  ZGateUsageReport,
-  ZGateSendCodeInput,
   ZGateSession,
+  ZGateUsageReport,
 } from "@zcode/shared";
 import { ServiceChannels } from "@zcode/shared";
 import { createServiceDescriptor } from "../descriptors.js";
 
 export interface IZGateService {
-  /** 查询网关当前开放的登录方式（决定面板渲染哪套表单） */
-  getAuthMethods(): Promise<ZGateResult<ZGateAuthMethods>>;
-
-  /** 发送邮箱验证码（注册第一步，需邀请码） */
-  sendRegisterCode(input: ZGateSendCodeInput): Promise<ZGateResult<{ sent: true }>>;
-
-  /** 邮箱注册（注册成功即登录，返回会话） */
-  registerByEmail(input: ZGateEmailRegisterInput): Promise<ZGateResult<ZGateSession>>;
-
-  /** 邮箱登录 */
-  loginByEmail(input: ZGateEmailLoginInput): Promise<ZGateResult<ZGateSession>>;
-
-  /** 当前登录状态（从本地凭据读取 token 后查远端；未登录返回 null） */
-  getAccountOverview(): Promise<ZGateResult<ZGateAccountOverview | null>>;
-
-  /**
-   * 本地是否保存了网关会话 token（纯本地读取，不发请求）。
-   *
-   * 用途：App 重启时的自动登录判定——有已保存会话就不再强制弹登录页，
-   * 会话是否仍有效交给 getAccountOverview 在后台确认（服务端明确否定才清 token）。
-   */
+  /** 本地是否保存了可用于恢复登录的 refresh 会话（纯本地读取，无网络）。 */
   hasSavedSession(): Promise<boolean>;
 
-  /** 兑换码充值 */
-  redeemCode(code: string): Promise<ZGateResult<ZGateRedeemResult>>;
+  /** 邮箱 + 密码登录（username 传邮箱字符串，账号与网站通用）。 */
+  loginByEmail(input: ZGateEmailLoginInput): Promise<ZGateResult<ZGateSession>>;
 
-  /** 充值档位与收款信息（半自动支付） */
-  getRechargePlans(): Promise<ZGateResult<ZGateRechargePlans>>;
-
-  /** 提交充值申请（线下转账后；管理员确认后积分到账。1 元 = 100 积分，无赠送） */
-  submitRechargeRequest(input: { amountCents: number; note?: string }): Promise<ZGateResult<{ id: string }>>;
-
-  /** 我的充值申请列表 */
-  listMyRechargeRequests(): Promise<ZGateResult<ZGateRechargeRequest[]>>;
-
-  /** 收款码图片（带 token 拉取，返回 data URL 供 <img> 展示） */
-  getPayQrDataUrl(): Promise<ZGateResult<string>>;
-
-  /** 站内消息列表（含本人已读状态，最新在前） */
-  listAnnouncements(): Promise<ZGateResult<ZGateAnnouncement[]>>;
-
-  /** 标记某条消息已读 */
-  markAnnouncementRead(id: string): Promise<ZGateResult<{ ok: true }>>;
-
-  /** 用量记录（按天+按模型聚合；days 1-90，最小 1 天） */
-  getUsageSummary(days: number): Promise<ZGateResult<ZGateUsageReport>>;
-
-  /** 密钥列表 */
-  listApiKeys(): Promise<ZGateResult<ZGateApiKey[]>>;
-
-  /** 新建密钥（明文仅本次返回） */
-  createApiKey(name: string): Promise<ZGateResult<ZGateCreatedApiKey>>;
-
-  /** 吊销密钥 */
-  revokeApiKey(id: string): Promise<ZGateResult<{ ok: true }>>;
-
-  /** 退出登录（清本地 token） */
+  /** 退出登录：清本地会话（不动已接入 provider 的模型密钥）。 */
   logout(): Promise<void>;
 
-  /** 读取当前面板网关地址（用户可覆盖） */
-  getPanelOrigin(): Promise<string>;
+  /** 账户概览：quota / used_quota / request_count（单位：100 单位 = 1 积分）。 */
+  getAccountOverview(): Promise<ZGateResult<ZGateAccountOverview>>;
 
-  /** 设置面板网关地址 */
-  setPanelOrigin(origin: string): Promise<ZGateResult<{ origin: string }>>;
-
-  /**
-   * 拉取网关公布的可用模型清单。
-   * 用于「一键接入」时把模型列表写进 provider 配置，避免用户手填模型 ID。
-   */
+  /** 模型清单（GET /v1/models；New API 需携带账户令牌）。 */
   listModels(): Promise<ZGateResult<ZGateModelDescriptor[]>>;
 
-  /** 记住「已接入的 provider ID」，避免重复一键接入时建出多份配置 */
+  /** 令牌列表（key 打码；明文只能通过 ensureClientToken/专用接口获取）。 */
+  listTokens(): Promise<ZGateResult<ZGateApiToken[]>>;
+
+  /**
+   * 查/建 WeCode 专用不限额令牌（unlimited_quota=true、expired_time=-1），
+   * 取明文并拼接 "sk-" 前缀返回；同时缓存在本地凭据库供 /v1/models 鉴权。
+   */
+  ensureClientToken(name: string): Promise<ZGateResult<ZGateCreatedToken>>;
+
+  /** 撤销令牌。 */
+  revokeToken(tokenId: number): Promise<ZGateResult<{ ok: true }>>;
+
+  /** 站内公告：单条 HTML（无公告时 data=null）。 */
+  getNotice(): Promise<ZGateResult<string | null>>;
+
+  /** 用量明细（/api/log/self 聚合；stat 用于总量口径校验）。 */
+  getUsageReport(days: number): Promise<ZGateResult<ZGateUsageReport>>;
+
+  /** 兑换码充值（POST /api/user/topup）。 */
+  redeemCode(code: string): Promise<ZGateResult<ZGateRedeemResult>>;
+
+  /** 读取当前面板网关地址（用户可覆盖）。 */
+  getPanelOrigin(): Promise<string>;
+
+  /** 设置面板网关地址（联调时指向预发实例，正式域名不变）。 */
+  setPanelOrigin(origin: string): Promise<ZGateResult<{ origin: string }>>;
+
+  /** 已接入的 provider ID（避免重复创建）。 */
   getLinkedProviderId(): Promise<string | null>;
 
-  /** 记录/清除「已接入的 provider ID」 */
+  /** 记录/清除已接入的 provider ID。 */
   setLinkedProviderId(providerId: string | null): Promise<void>;
 }
 

@@ -16,6 +16,9 @@ import { logger } from "@/logger.js";
 /** 用于创建 provider 的内置模板：网关是 OpenAI 兼容的 chat completions 接口。 */
 const TEMPLATE_ID = "openai";
 const PROVIDER_NAME = "WeCode";
+/** 客户端专用令牌名（New API 令牌，不限额）；换钥时按此名查/建。 */
+export const WECODE_CLIENT_TOKEN_NAME = "WeCode 客户端";
+const TOKEN_MIGRATION_STATE_KEY = "wecode.newapi.tokenMigration.v1";
 
 /** 模型 ID 形如 `provider/model` 时，只取最后一段（网关返回的是裸 ID，这里做兼容）。 */
 function normalizeModelId(raw: string): string {
@@ -116,6 +119,116 @@ export async function linkZGateProvider(
 
   return { providerId, modelCount: modelIds.length };
 }
+
+// ── 账户接入 / 令牌迁移（New API）────────────────────────────────────────────
+/** 接入所需的最小依赖面（便于测试时替换；真实实现由 services 提供）。 */
+export interface WeCodeProvisionDeps {
+  zgateService: {
+    hasSavedSession(): Promise<boolean>;
+    ensureClientToken(name: string): Promise<{
+      ok: boolean;
+      data?: { tokenId: number; apiKey: string };
+      error?: string;
+    }>;
+    listModels(): Promise<{ ok: boolean; data?: readonly ZGateModelDescriptor[]; error?: string }>;
+    getPanelOrigin(): Promise<string>;
+    getLinkedProviderId(): Promise<string | null>;
+    setLinkedProviderId(providerId: string | null): Promise<void>;
+  };
+  providerSettingsService: LinkZGateProviderParams["providerSettingsService"] & {
+    refresh?: (reason?: string) => Promise<unknown>;
+  };
+}
+
+/**
+ * 登录成功后的一键接入（New API 版）：
+ * 查/建不限额令牌 → 取明文 → 拉模型（/v1/models 需令牌）→ 写入/覆盖 provider。
+ * 模型只补不删，保留用户手填的模型名。
+ */
+export async function provisionWeCodeAccount(
+  deps: WeCodeProvisionDeps,
+): Promise<LinkZGateProviderResult> {
+  const token = await deps.zgateService.ensureClientToken(WECODE_CLIENT_TOKEN_NAME);
+  if (!token.ok || !token.data?.apiKey) {
+    throw new Error(token.error || "创建账户令牌失败");
+  }
+  const models = await deps.zgateService.listModels();
+  if (!models.ok) {
+    throw new Error(models.error || "拉取模型清单失败");
+  }
+  const panelOrigin = await deps.zgateService.getPanelOrigin();
+  const linked = await linkZGateProvider({
+    providerSettingsService: deps.providerSettingsService,
+    baseUrl: `${panelOrigin.replace(/\/+$/, "")}/v1`,
+    apiKey: token.data.apiKey,
+    models: models.data ?? [],
+    existingProviderId: await deps.zgateService.getLinkedProviderId(),
+  });
+  await deps.zgateService.setLinkedProviderId(linked.providerId);
+  try {
+    await deps.providerSettingsService.refresh?.("wecode-account-provision");
+  } catch (error) {
+    logger.warn("[WeCode] 接入后刷新 provider 配置失败", { error: String(error) });
+  }
+  return linked;
+}
+
+interface TokenMigrationState {
+  done?: boolean;
+  failures?: number;
+}
+
+function readTokenMigrationState(): TokenMigrationState {
+  try {
+    const raw = globalThis.localStorage?.getItem(TOKEN_MIGRATION_STATE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as TokenMigrationState;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeTokenMigrationState(state: TokenMigrationState): void {
+  try {
+    globalThis.localStorage?.setItem(TOKEN_MIGRATION_STATE_KEY, JSON.stringify(state));
+  } catch {
+    // 本地存储不可用时静默降级：下次启动会再尝试一次。
+  }
+}
+
+export interface TokenMigrationResult {
+  /** signed-out：没有已保存会话；already：已迁移过；migrated/retry/failed：本次结果 */
+  status: "signed-out" | "already" | "migrated" | "retry" | "failed";
+  error?: string;
+}
+
+/**
+ * 老 sk-zg 密钥 → New API 不限额令牌的静默换钥。
+ *
+ * 触发条件：已保存网关会话且本地未记录迁移完成（老版本升级后首次启动即命中）。
+ * 全程静默、失败不阻塞启动；连续失败 ≥2 次才返回 failed，供调用方提示重新接入。
+ */
+export async function ensureWeCodeTokenMigrated(
+  deps: WeCodeProvisionDeps,
+): Promise<TokenMigrationResult> {
+  const state = readTokenMigrationState();
+  if (state.done) return { status: "already" };
+  if (!(await deps.zgateService.hasSavedSession())) return { status: "signed-out" };
+  try {
+    await provisionWeCodeAccount(deps);
+    writeTokenMigrationState({ done: true, failures: 0 });
+    logger.info("[WeCode] 账户令牌迁移完成（sk-zg → New API 令牌）");
+    return { status: "migrated" };
+  } catch (error) {
+    const failures = (state.failures ?? 0) + 1;
+    writeTokenMigrationState({ done: false, failures });
+    const message = error instanceof Error ? error.message : String(error);
+    logger.warn("[WeCode] 账户令牌迁移失败", { failures, error: message });
+    return { status: failures >= 2 ? "failed" : "retry", error: message };
+  }
+}
+
 
 // ── 网关模型清单缓存（模块级，跨组件挂载持久）───────────────────────────────
 // WeCode 供应商继承 openai 模板的内置模型目录，其中不少模型网关并不提供。

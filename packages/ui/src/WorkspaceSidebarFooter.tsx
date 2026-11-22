@@ -16,8 +16,7 @@ import { toast } from "@/components/ui/toast.js";
 import { useServices } from "@/hooks/useServices.js";
 import {
   ZGateAnnouncementBell,
-  ZGateAnnouncementDialog,
-  ZGateAnnouncementList,
+  ZGateNoticeDialog,
   useZGateAnnouncements,
 } from "@/announcements/ZGateAnnouncements.js";
 import {
@@ -152,10 +151,9 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
       if (res.ok && res.data?.user) {
         const u = res.data.user;
         setZgateUser({
-          id: u.id || "wecode",
+          id: String(u.id ?? "wecode"),
           username: u.email || u.username,
-          displayName: u.email || u.username,
-          avatarUrl: u.wx_avatar ?? undefined,
+          displayName: u.display_name || u.email || u.username,
         });
       } else {
         setZgateUser(null);
@@ -168,7 +166,7 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
 
   const user = oauthUser ?? zgateUser;
 
-  // WeCode 站内消息：登录后轮询拉取，未读自动弹窗
+  // WeCode 站内公告：启动 + 聚焦拉取单条公告（无未读数/已读回执）
   const announcements = useZGateAnnouncements();
   const showAnnouncements = Boolean(user);
   const interfaceMode = useZCodeStore((state) => state.interfaceMode);
@@ -497,8 +495,8 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
           {isDesktop && workspacePath ? null : null}
           {showAnnouncements ? (
             <ZGateAnnouncementBell
-              unreadCount={announcements.unreadCount}
-              onClick={() => announcements.setListOpen(true)}
+              hasNotice={Boolean(announcements.noticeHtml)}
+              onClick={() => announcements.openNotice()}
             />
           ) : null}
           <ControlHintTooltip title={settingsButtonLabel}>
@@ -516,18 +514,10 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
           </ControlHintTooltip>
         </div>
       </div>
-      {showAnnouncements && announcements.listOpen ? (
-        <ZGateAnnouncementList
-          announcements={announcements.announcements}
-          onClose={() => announcements.setListOpen(false)}
-          onMarkRead={(id) => void announcements.markRead(id)}
-        />
-      ) : null}
-      {showAnnouncements && announcements.dialogOpen && announcements.pending ? (
-        <ZGateAnnouncementDialog
-          announcement={announcements.pending}
-          onMarkRead={(id) => void announcements.markRead(id)}
-          onDismiss={announcements.dismiss}
+      {showAnnouncements && announcements.dialogOpen ? (
+        <ZGateNoticeDialog
+          html={announcements.noticeHtml ?? ""}
+          onClose={() => announcements.closeNotice()}
         />
       ) : null}
     </footer>

@@ -35,7 +35,7 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
   "settings.accountBilling.logout": "退出登录",
   "settings.accountBilling.redeemTitle": "兑换码充值",
   "settings.accountBilling.redeem": "兑换",
-  "settings.accountBilling.redeemSuccess": "兑换成功，+{amount} 积分，当前余额 {balance}",
+  "settings.accountBilling.redeemSuccess": "兑换成功：{message}",
   "settings.accountBilling.keysTitle": "API 密钥",
   "settings.accountBilling.newKey": "生成新密钥",
   "settings.accountBilling.newKeyHint": "密钥仅显示这一次，请立即保存：",
@@ -52,6 +52,16 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
   "settings.accountBilling.linkedHint": "已接入，可直接在模型选择器中使用。",
   "settings.accountBilling.linked": "接入完成，已添加 {count} 个模型。",
   "settings.accountBilling.linkFailed": "接入失败：{error}",
+  // New API 迁移后新增文案
+  "settings.accountBilling.registerClosed": "注册已关闭：账号与网站通用，开通请联系管理员。",
+  "settings.accountBilling.forgotPassword": "忘记密码请到网站重置（账号与网站通用）。",
+  "settings.accountBilling.rechargeHint": "线下转账请联系管理员，到账后由管理员手动加额（收款码见站内公告）。",
+  "settings.accountBilling.redeemPlaceholder": "输入兑换码",
+  "settings.accountBilling.tokensHint": "令牌供客户端与第三方工具调用模型；明文只在创建时显示一次。",
+  "settings.accountBilling.tokenUnlimited": "不限额",
+  "settings.accountBilling.tokenRevoked": "令牌已吊销",
+  "settings.accountBilling.usageTruncated": "明细较多，仅聚合最近 {count} 条记录。",
+  "settings.accountBilling.migrationFailed": "账户接入需要更新，请到 设置 → 模型服务商 → WeCode 重新接入。",
 
   // 额度管理器（多账号，见 REQUIREMENTS R2）
   "settings.accountVault.title": "额度管理器",
@@ -178,7 +188,7 @@ export const WECODE_MESSAGES_EN_US: Record<string, string> = {
   "settings.accountBilling.logout": "Sign out",
   "settings.accountBilling.redeemTitle": "Redeem code",
   "settings.accountBilling.redeem": "Redeem",
-  "settings.accountBilling.redeemSuccess": "Redeemed +{amount} credits; balance {balance}",
+  "settings.accountBilling.redeemSuccess": "Redeemed: {message}",
   "settings.accountBilling.keysTitle": "API keys",
   "settings.accountBilling.newKey": "Generate key",
   "settings.accountBilling.newKeyHint": "This key is shown only once — save it now:",
@@ -197,6 +207,22 @@ export const WECODE_MESSAGES_EN_US: Record<string, string> = {
   "settings.accountBilling.linkedHint": "Connected — usable from the model picker now.",
   "settings.accountBilling.linked": "Connected. Added {count} model(s).",
   "settings.accountBilling.linkFailed": "Setup failed: {error}",
+  // Copy added after the New API migration
+  "settings.accountBilling.registerClosed":
+    "Registration is closed: accounts are shared with the website — contact the administrator to get one.",
+  "settings.accountBilling.forgotPassword":
+    "Forgot your password? Reset it on the website (the account is shared).",
+  "settings.accountBilling.rechargeHint":
+    "For offline transfer contact the administrator; credits are added manually after payment (payment QR code is in the announcement).",
+  "settings.accountBilling.redeemPlaceholder": "Enter a redemption code",
+  "settings.accountBilling.tokensHint":
+    "Tokens let the app and third-party tools call models; the plaintext is shown only once at creation.",
+  "settings.accountBilling.tokenUnlimited": "Unlimited",
+  "settings.accountBilling.tokenRevoked": "Token revoked",
+  "settings.accountBilling.usageTruncated":
+    "Too many records — only the latest {count} were aggregated.",
+  "settings.accountBilling.migrationFailed":
+    "Account setup needs an update — go to Settings → Model Providers → WeCode and reconnect.",
 
   // Account vault (multi-account, see REQUIREMENTS R2)
   "settings.accountVault.title": "Quota Manager",
