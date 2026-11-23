@@ -62,6 +62,7 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
   "settings.accountBilling.tokenRevoked": "令牌已吊销",
   "settings.accountBilling.usageTruncated": "明细较多，仅聚合最近 {count} 条记录。",
   "settings.accountBilling.migrationFailed": "账户接入需要更新，请到 设置 → 模型服务商 → WeCode 重新接入。",
+  "settings.accountBilling.quotaUnit": "额度",
 
   // 额度管理器（多账号，见 REQUIREMENTS R2）
   "settings.accountVault.title": "额度管理器",
@@ -93,7 +94,7 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
 
   // 欢迎屏（网关账号登录/注册；覆盖官方 login.title/description 里的 ZCode 字样）
   "login.title": "WeCode",
-  "login.description": "登录或注册账号，自动完成模型接入",
+  "login.description": "登录 WeCode 账号，自动完成模型接入",
   "login.wecode.emailPlaceholder": "邮箱",
   "login.wecode.passwordPlaceholder": "密码",
   "login.wecode.submit": "登录并接入",
@@ -223,6 +224,7 @@ export const WECODE_MESSAGES_EN_US: Record<string, string> = {
     "Too many records — only the latest {count} were aggregated.",
   "settings.accountBilling.migrationFailed":
     "Account setup needs an update — go to Settings → Model Providers → WeCode and reconnect.",
+  "settings.accountBilling.quotaUnit": "credits",
 
   // Account vault (multi-account, see REQUIREMENTS R2)
   "settings.accountVault.title": "Quota Manager",
@@ -256,7 +258,7 @@ export const WECODE_MESSAGES_EN_US: Record<string, string> = {
 
   // Welcome screen (gateway account sign-in / sign-up)
   "login.title": "WeCode",
-  "login.description": "Sign in or create an account — model access is set up automatically",
+  "login.description": "Sign in with your WeCode account — model access is set up automatically",
   "login.wecode.emailPlaceholder": "Email",
   "login.wecode.passwordPlaceholder": "Password",
   "login.wecode.submit": "Sign in & connect",

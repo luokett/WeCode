@@ -24,12 +24,19 @@ export interface ZGateSession {
   user: ZGateUser;
 }
 
-/** 账户概览：额度单位为服务端原始单位（100 单位 = 1 积分） */
+/** 账户概览：额度单位为服务端原始单位；金额字段已按服务端 quota_per_unit/币种换算 */
 export interface ZGateAccountOverview {
   user: ZGateUser;
+  /** 服务端原始额度单位（100 单位 ≠ 固定积分；换算比例读 /api/status.quota_per_unit） */
   quotaUnits: number;
   usedQuotaUnits: number;
   requestCount: number;
+  /** 已换算的余额（quota ÷ quota_per_unit，CNY 时再乘汇率） */
+  quotaAmount: number;
+  /** 已换算的累计消费 */
+  usedAmount: number;
+  /** 站点展示币种符号（display_in_currency=false 时为 null，展示原始额度） */
+  currencySymbol: string | null;
 }
 
 /** 令牌条目（New API /api/token/ 列表；key 是打码后的，明文需专用接口取） */
@@ -57,8 +64,8 @@ export interface ZGateUsageReportRow {
   requests: number;
   inputTokens: number;
   outputTokens: number;
-  /** 消耗积分（已 ÷100） */
-  costCredits: number;
+  /** 已按站点 quota_per_unit/币种换算的消耗金额 */
+  costAmount: number;
 }
 
 /** 用量聚合结果 */
@@ -66,9 +73,10 @@ export interface ZGateUsageReport {
   days: number;
   rows: ZGateUsageReportRow[];
   totalRequests: number;
-  totalCredits: number;
+  totalAmount: number;
   /** 明细超过单页上限，只聚合了最近一批 */
   truncated: boolean;
+  currencySymbol: string | null;
 }
 
 /** 兑换码结果 */

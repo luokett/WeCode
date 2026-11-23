@@ -19,6 +19,7 @@ import {
   ZGateNoticeDialog,
   useZGateAnnouncements,
 } from "@/announcements/ZGateAnnouncements.js";
+import { onZGateAccountChanged } from "@/lib/zgateAccountEvents.js";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -145,26 +146,38 @@ export const WorkspaceSidebarFooter = memo(function WorkspaceSidebarFooterCompon
   const [zgateUser, setZgateUser] = useState<UserInfo | null>(null);
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
-      const res = await zgateService.getAccountOverview();
-      if (cancelled) return;
-      if (res.ok && res.data?.user) {
-        const u = res.data.user;
-        setZgateUser({
-          id: String(u.id ?? "wecode"),
-          username: u.email || u.username,
-          displayName: u.display_name || u.email || u.username,
-        });
-      } else {
-        setZgateUser(null);
+    const reload = async () => {
+      try {
+        const res = await zgateService.getAccountOverview();
+        if (cancelled) return;
+        if (res.ok && res.data?.user) {
+          const u = res.data.user;
+          setZgateUser({
+            id: String(u.id ?? "wecode"),
+            username: u.email || u.username,
+            displayName: u.display_name || u.email || u.username,
+          });
+        } else {
+          setZgateUser(null);
+        }
+      } catch {
+        if (!cancelled) setZgateUser(null);
       }
-    })();
+    };
+    void reload();
+    // 登录/退出由账户面板与欢迎屏广播，立即同步页脚；窗口聚焦再兜底刷新一次。
+    const off = onZGateAccountChanged(() => void reload());
+    const onFocus = () => void reload();
+    window.addEventListener("focus", onFocus);
     return () => {
       cancelled = true;
+      off();
+      window.removeEventListener("focus", onFocus);
     };
   }, [zgateService]);
 
-  const user = oauthUser ?? zgateUser;
+  // WeCode 账号是产品主登录态：优先展示网关账号，未登录时才回退 z.ai OAuth 身份。
+  const user = zgateUser ?? oauthUser;
 
   // WeCode 站内公告：启动 + 聚焦拉取单条公告（无未读数/已读回执）
   const announcements = useZGateAnnouncements();

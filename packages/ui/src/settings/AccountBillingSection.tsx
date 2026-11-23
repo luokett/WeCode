@@ -39,17 +39,12 @@ import {
   provisionWeCodeAccount,
   WECODE_CLIENT_TOKEN_NAME,
 } from "@/lib/wecodeZGateProvision.js";
+import { notifyZGateAccountChanged } from "@/lib/zgateAccountEvents.js";
 
-/** 积分展示：服务端 quota 以 100 单位 = 1 积分；保留 2 位小数。 */
-function formatQuotaCredits(units: number): string {
-  if (!Number.isFinite(units)) return "0.00";
-  return (units / 100).toFixed(2);
-}
-
-/** 已是积分口径的数值：保留 2 位小数。 */
-function formatCredits(value: number): string {
-  if (!Number.isFinite(value)) return "0.00";
-  return value.toFixed(2);
+/** 金额展示：服务端已按站点 quota_per_unit/币种换算，这里只补符号并保留 2 位小数。 */
+function formatAmount(amount: number, symbol: string | null): string {
+  const value = Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
+  return symbol ? `${symbol}${value}` : value;
 }
 
 export function AccountBillingSection() {
@@ -125,6 +120,7 @@ export function AccountBillingSection() {
       } catch (error) {
         logger.warn("[WeCode] 登录后自动换钥失败", { error: String(error) });
       }
+      notifyZGateAccountChanged();
     } finally {
       setBusy(false);
     }
@@ -137,6 +133,8 @@ export function AccountBillingSection() {
     setCreatedKey(null);
     setNotice(null);
     setError(null);
+    // 通知侧栏等订阅方同步清空账号展示。
+    notifyZGateAccountChanged();
   }, [zgateService]);
 
   const handleRedeem = useCallback(async () => {
@@ -329,10 +327,6 @@ function AuthView({
           {busy ? <Spinner /> : null}
           {intl.formatMessage({ id: "settings.accountBilling.login" })}
         </Button>
-        <div className="space-y-1 text-ui-sm text-foreground-subtle">
-          <div>{intl.formatMessage({ id: "settings.accountBilling.registerClosed" })}</div>
-          <div>{intl.formatMessage({ id: "settings.accountBilling.forgotPassword" })}</div>
-        </div>
       </CardContent>
     </Card>
   );
@@ -400,16 +394,18 @@ function SignedInView({
           </div>
 
           <div className="flex items-baseline gap-2">
-            {/* 服务端 quota 以 100 单位 = 1 积分，展示保留 2 位小数。 */}
+            {/* 金额按站点 /api/status 的 quota_per_unit/币种换算（服务端已完成换算）。 */}
             <span className="text-2xl font-semibold tabular-nums">
-              {formatQuotaCredits(overview.quotaUnits)}
+              {formatAmount(overview.quotaAmount, overview.currencySymbol)}
             </span>
-            <span className="text-ui-sm text-foreground-subtle">
-              {intl.formatMessage({ id: "settings.accountBilling.credits" })}
-            </span>
+            {overview.currencySymbol ? null : (
+              <span className="text-ui-sm text-foreground-subtle">
+                {intl.formatMessage({ id: "settings.accountBilling.quotaUnit" })}
+              </span>
+            )}
             <span className="ml-3 text-ui-sm text-foreground-subtle">
               {intl.formatMessage({ id: "settings.accountBilling.totalSpent" })}
-              {formatQuotaCredits(overview.usedQuotaUnits)}
+              {formatAmount(overview.usedAmount, overview.currencySymbol)}
             </span>
           </div>
 
@@ -630,7 +626,7 @@ function WeCodeUsageCard() {
               const totals = dayRows.reduce(
                 (acc, row) => ({
                   requests: acc.requests + row.requests,
-                  cost: acc.cost + row.costCredits,
+                  cost: acc.cost + row.costAmount,
                 }),
                 { requests: 0, cost: 0 },
               );
@@ -644,8 +640,10 @@ function WeCodeUsageCard() {
                         { count: totals.requests },
                       )}
                       {" · "}
-                      {formatCredits(totals.cost)}
-                      {intl.formatMessage({ id: "settings.accountBilling.credits" })}
+                      {formatAmount(totals.cost, report?.currencySymbol ?? null)}
+                      {report?.currencySymbol
+                        ? null
+                        : intl.formatMessage({ id: "settings.accountBilling.quotaUnit" })}
                     </span>
                   </div>
                   {dayRows.map((row) => (
@@ -664,8 +662,10 @@ function WeCodeUsageCard() {
                           {row.outputTokens.toLocaleString()}
                         </span>
                         <span className="text-foreground tabular-nums">
-                          {formatCredits(row.costCredits)}
-                          {intl.formatMessage({ id: "settings.accountBilling.credits" })}
+                          {formatAmount(row.costAmount, report?.currencySymbol ?? null)}
+                          {report?.currencySymbol
+                            ? null
+                            : intl.formatMessage({ id: "settings.accountBilling.quotaUnit" })}
                         </span>
                       </div>
                     </div>

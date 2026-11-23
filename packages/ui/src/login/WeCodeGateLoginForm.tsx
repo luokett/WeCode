@@ -14,6 +14,7 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useServices } from "@/hooks/useServices.js";
 import { logger } from "@/logger.js";
 import { provisionWeCodeAccount } from "@/lib/wecodeZGateProvision.js";
+import { notifyZGateAccountChanged } from "@/lib/zgateAccountEvents.js";
 
 export interface WeCodeGateLoginFormProps {
   /** 全链路成功或用户选择跳过时回调，进入主界面 */
@@ -39,6 +40,7 @@ export function WeCodeGateLoginForm({ onComplete }: WeCodeGateLoginFormProps) {
     setPhase("provisioning");
     await provisionWeCodeAccount({ zgateService, providerSettingsService });
     logger.info("[WeCode] 欢迎屏一键接入完成");
+    notifyZGateAccountChanged();
     await onComplete();
   }, [zgateService, providerSettingsService, onComplete]);
 
@@ -116,11 +118,6 @@ export function WeCodeGateLoginForm({ onComplete }: WeCodeGateLoginFormProps) {
           )}
         </Button>
       </form>
-
-      <div className="space-y-1 text-ui-sm text-foreground-subtle">
-        <div>{intl.formatMessage({ id: "settings.accountBilling.registerClosed" })}</div>
-        <div>{intl.formatMessage({ id: "settings.accountBilling.forgotPassword" })}</div>
-      </div>
 
       {error ? <div className="text-ui-sm text-destructive">{error}</div> : null}
       {provisionError ? (

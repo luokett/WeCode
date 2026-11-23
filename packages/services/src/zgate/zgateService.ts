@@ -138,6 +138,22 @@ function formatLocalDay(ms: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+interface BillingDisplayConfig {
+  /** 站点 quota_per_unit：多少原始额度 = 1 个展示单位（New API 默认 500000） */
+  quotaPerUnit: number;
+  /** 展示币种符号；null = 站点关闭了货币展示，按原始额度显示 */
+  currencySymbol: string | null;
+  /** CNY 展示时的汇率倍数 */
+  rate: number;
+}
+
+const BILLING_CONFIG_TTL_MS = 5 * 60_000;
+let billingConfigCache: { value: BillingDisplayConfig; at: number } | null = null;
+
+function convertQuotaAmount(units: number, config: BillingDisplayConfig): number {
+  return round2((units / config.quotaPerUnit) * config.rate);
+}
+
 export function createZGateService(options: ZGateServiceOptions): IZGateService {
   const fallbackOrigin = options.defaultOrigin ?? DEFAULT_PANEL_ORIGIN;
   let currentSession: SessionState | null = null;
@@ -210,6 +226,47 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
       payload = null;
     }
     return { res, payload };
+  }
+
+  /**
+   * 读站点展示配置（GET /api/status 公开接口）。
+   *
+   * 为什么不能写死换算比例：联调站（na）的 quota_per_unit 与生产站不同，
+   * 写死 ÷100 会让 app 余额与网站显示相差几个数量级。这里跟随服务端配置，
+   * 站上改单位/币种后 app 自动一致。
+   */
+  async function readBillingDisplayConfig(): Promise<BillingDisplayConfig> {
+    if (billingConfigCache && Date.now() - billingConfigCache.at < BILLING_CONFIG_TTL_MS) {
+      return billingConfigCache.value;
+    }
+    let value: BillingDisplayConfig = { quotaPerUnit: 500000, currencySymbol: "$", rate: 1 };
+    try {
+      const { res, payload } = await rawRequest("/api/status");
+      if (res.ok) {
+        const data = asRecord(asRecord(payload)?.data) ?? {};
+        const perUnit = toNumber(data.quota_per_unit);
+        const displayInCurrency = data.display_in_currency !== false;
+        const displayType =
+          typeof data.quota_display_type === "string" ? data.quota_display_type : "USD";
+        const rate = toNumber(data.usd_exchange_rate) || 1;
+        const currencySymbol = !displayInCurrency
+          ? null
+          : displayType === "CNY"
+            ? "¥"
+            : displayType === "CUSTOM"
+              ? String(data.custom_currency_symbol || "¤")
+              : "$";
+        value = {
+          quotaPerUnit: perUnit > 0 ? perUnit : 500000,
+          currencySymbol,
+          rate: displayType === "CNY" ? rate : 1,
+        };
+      }
+    } catch {
+      // 状态接口不可用时按默认比例展示，不影响账户页其他数据。
+    }
+    billingConfigCache = { value, at: Date.now() };
+    return value;
   }
 
   /** 用 refresh cookie 换新的 access_token（并轮换 refresh cookie）。 */
@@ -397,16 +454,24 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
     },
 
     async getAccountOverview() {
-      const res = await apiCall<Record<string, unknown>>("/api/user/self");
-      if (!res.ok) return res;
-      const user = mapUser(res.data);
+      const [selfRes, display] = await Promise.all([
+        apiCall<Record<string, unknown>>("/api/user/self"),
+        readBillingDisplayConfig(),
+      ]);
+      if (!selfRes.ok) return selfRes;
+      const user = mapUser(selfRes.data);
       if (!user) return { ok: false, error: "账户信息无效" };
       await saveCredential(SESSION_USER_KEY, JSON.stringify(user));
+      const quotaUnits = toNumber(selfRes.data.quota);
+      const usedQuotaUnits = toNumber(selfRes.data.used_quota);
       const overview: ZGateAccountOverview = {
         user,
-        quotaUnits: toNumber(res.data.quota),
-        usedQuotaUnits: toNumber(res.data.used_quota),
-        requestCount: toNumber(res.data.request_count),
+        quotaUnits,
+        usedQuotaUnits,
+        requestCount: toNumber(selfRes.data.request_count),
+        quotaAmount: convertQuotaAmount(quotaUnits, display),
+        usedAmount: convertQuotaAmount(usedQuotaUnits, display),
+        currencySymbol: display.currencySymbol,
       };
       return { ok: true, data: overview };
     },
@@ -550,9 +615,12 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
     async getUsageReport(days: number) {
       const safeDays = Math.min(90, Math.max(1, Math.floor(Number(days) || 7)));
       const startTimestamp = Math.floor(Date.now() / 1000) - safeDays * 86_400;
-      const res = await apiCall<{ items?: unknown[]; total?: unknown }>(
-        `/api/log/self?p=0&page_size=${USAGE_PAGE_SIZE}&type=2&start_timestamp=${startTimestamp}`,
-      );
+      const [res, display] = await Promise.all([
+        apiCall<{ items?: unknown[]; total?: unknown }>(
+          `/api/log/self?p=0&page_size=${USAGE_PAGE_SIZE}&type=2&start_timestamp=${startTimestamp}`,
+        ),
+        readBillingDisplayConfig(),
+      ]);
       if (!res.ok) return res;
       const items = Array.isArray(res.data?.items) ? res.data.items : [];
       interface Accumulator {
@@ -598,16 +666,18 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
           requests: bucket.requests,
           inputTokens: bucket.inputTokens,
           outputTokens: bucket.outputTokens,
-          costCredits: round2(bucket.quotaUnits / 100),
+          costAmount: convertQuotaAmount(bucket.quotaUnits, display),
         }))
-        .sort((a, b) => (a.day === b.day ? b.costCredits - a.costCredits : a.day < b.day ? 1 : -1));
+        .sort((a, b) => (a.day === b.day ? b.costAmount - a.costAmount : a.day < b.day ? 1 : -1));
       const totalRequests = toNumber(res.data?.total) || items.length;
+      const totalQuotaUnits = [...buckets.values()].reduce((sum, bucket) => sum + bucket.quotaUnits, 0);
       const report: ZGateUsageReport = {
         days: safeDays,
         rows,
         totalRequests,
-        totalCredits: round2(rows.reduce((sum, row) => sum + row.costCredits, 0)),
+        totalAmount: convertQuotaAmount(totalQuotaUnits, display),
         truncated: totalRequests > items.length,
+        currencySymbol: display.currencySymbol,
       };
       return { ok: true, data: report };
     },
@@ -632,6 +702,8 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
       if (!normalized) return { ok: false, error: "invalid-origin" };
       try {
         await saveCredential(PANEL_ORIGIN_CREDENTIAL_KEY, normalized);
+        // 换站后展示配置（quota_per_unit/币种）可能不同，强制下次重新读取。
+        billingConfigCache = null;
       } catch (error) {
         log.warn(undefined, "写入网关地址失败", { error });
         return { ok: false, error: "save-failed" };
