@@ -249,6 +249,7 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
         const displayType =
           typeof data.quota_display_type === "string" ? data.quota_display_type : "USD";
         const rate = toNumber(data.usd_exchange_rate) || 1;
+        const customRate = toNumber(data.custom_currency_exchange_rate) || 1;
         const currencySymbol = !displayInCurrency
           ? null
           : displayType === "CNY"
@@ -259,7 +260,8 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
         value = {
           quotaPerUnit: perUnit > 0 ? perUnit : 500000,
           currencySymbol,
-          rate: displayType === "CNY" ? rate : 1,
+          // CNY 乘美元汇率；CUSTOM（如“积分”）乘自定义货币倍数（1 额度=0.01 积分时该值为 5000）。
+          rate: displayType === "CNY" ? rate : displayType === "CUSTOM" ? customRate : 1,
         };
       }
     } catch {
