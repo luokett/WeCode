@@ -304,10 +304,10 @@ function AuthView({
       <CardContent className="space-y-3 py-4">
         <Field label={intl.formatMessage({ id: "settings.accountBilling.email" })}>
           <Input
-            type="email"
+            type="text"
             value={email}
             onChange={(e) => onEmail(e.target.value)}
-            placeholder="you@example.com"
+            placeholder={intl.formatMessage({ id: "settings.accountBilling.email" })}
             autoComplete="username"
           />
         </Field>

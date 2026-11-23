@@ -15,7 +15,7 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
   // 账户与充值（原生面板）
   "settings.accountBilling.tabLogin": "登录",
   "settings.accountBilling.tabRegister": "注册",
-  "settings.accountBilling.email": "邮箱",
+  "settings.accountBilling.email": "用户名或邮箱",
   "settings.accountBilling.password": "密码",
   "settings.accountBilling.passwordHint": "至少 6 个字符",
   "settings.accountBilling.inviteCode": "邀请码",
@@ -95,7 +95,7 @@ export const WECODE_MESSAGES_ZH_CN: Record<string, string> = {
   // 欢迎屏（网关账号登录/注册；覆盖官方 login.title/description 里的 ZCode 字样）
   "login.title": "WeCode",
   "login.description": "登录 WeCode 账号，自动完成模型接入",
-  "login.wecode.emailPlaceholder": "邮箱",
+  "login.wecode.emailPlaceholder": "用户名或邮箱",
   "login.wecode.passwordPlaceholder": "密码",
   "login.wecode.submit": "登录并接入",
   "login.wecode.register": "注册并接入",
@@ -169,7 +169,7 @@ export const WECODE_MESSAGES_EN_US: Record<string, string> = {
   // Account & billing (native panel)
   "settings.accountBilling.tabLogin": "Sign in",
   "settings.accountBilling.tabRegister": "Sign up",
-  "settings.accountBilling.email": "Email",
+  "settings.accountBilling.email": "Username or email",
   "settings.accountBilling.password": "Password",
   "settings.accountBilling.passwordHint": "At least 6 characters",
   "settings.accountBilling.inviteCode": "Invite code",
@@ -259,7 +259,7 @@ export const WECODE_MESSAGES_EN_US: Record<string, string> = {
   // Welcome screen (gateway account sign-in / sign-up)
   "login.title": "WeCode",
   "login.description": "Sign in with your WeCode account — model access is set up automatically",
-  "login.wecode.emailPlaceholder": "Email",
+  "login.wecode.emailPlaceholder": "Username or email",
   "login.wecode.passwordPlaceholder": "Password",
   "login.wecode.submit": "Sign in & connect",
   "login.wecode.register": "Sign up & connect",

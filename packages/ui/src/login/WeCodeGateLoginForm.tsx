@@ -82,7 +82,7 @@ export function WeCodeGateLoginForm({ onComplete }: WeCodeGateLoginFormProps) {
         }}
       >
         <Input
-          type="email"
+          type="text"
           autoComplete="username"
           placeholder={intl.formatMessage({ id: "login.wecode.emailPlaceholder" })}
           value={email}
