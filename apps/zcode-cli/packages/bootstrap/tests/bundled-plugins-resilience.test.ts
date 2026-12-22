@@ -310,7 +310,9 @@ describe("bundled official plugin cache resilience", () => {
     const documentSkills = outcome.plugins.find(
       (plugin) => plugin.id === "documents@zcode-plugins-official",
     );
-    expect(documentSkills?.enabled).toBe(true);
+    // WeCode 轻量（3.17.1）：documents 默认关闭，但仍在插件清单中可手动开启。
+    expect(documentSkills).toBeDefined();
+    expect(documentSkills?.enabled).toBe(false);
     expect(logger.warn).toHaveBeenCalledWith(
       "Official plugin cache operation degraded",
       expect.objectContaining({

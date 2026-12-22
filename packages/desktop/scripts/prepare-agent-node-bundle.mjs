@@ -116,24 +116,6 @@ const officialPluginPackages = [
     stagedPath: "packages/image-search-plugin",
   },
   {
-    packageName: "@zcode/video-shotcraft-plugin",
-    relativePath: "apps/zcode-cli/packages/video-shotcraft-plugin",
-    requiresRuntime: false,
-    requiredSeedPaths: ["skills/video-shotcraft/SKILL.md"],
-    stagedPath: "packages/video-shotcraft-plugin",
-  },
-  {
-    packageName: "@zcode/video-production-plugin",
-    relativePath: "apps/zcode-cli/packages/video-production-plugin",
-    requiresRuntime: false,
-    requiredSeedPaths: [
-      "skills/video-production/SKILL.md",
-      "skills/openfilm/SKILL.md",
-      "scripts/doctor.mjs",
-    ],
-    stagedPath: "packages/video-production-plugin",
-  },
-  {
     packageName: "@zcode/pdf-plugin",
     relativePath: "apps/zcode-cli/packages/pdf-plugin",
     requiresRuntime: false,

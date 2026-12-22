@@ -85,9 +85,11 @@ export const OFFICIAL_ZCODE_GUIDE_REQUIRED_SEED_PATHS = [
   "skills/zcode-configuration-guide/SKILL.md",
 ] as const;
 
+// WeCode 轻量（3.17.1）：video-shotcraft/video-production 已去掉不再随包发布；
+// documents/pdf/presentations/spreadsheets/image-search/plugin-creator/skill-creator/
+// zcode-guide/visualize 默认关闭（设置里可开）；仅 browser-use 与 node-repl-host 默认开。
 export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = [
   {
-    defaultEnabled: true,
     listing: {
       author: ZAI_AUTHOR,
       category: "productivity",
@@ -204,7 +206,6 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     ] as const
   ).map(
     ([name, skill, displayName, chineseName]): OfficialPluginDefinition => ({
-      defaultEnabled: true,
       listing: {
         author: ZAI_AUTHOR,
         category: "productivity",
@@ -227,7 +228,6 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
   ),
   {
     // 沿用原聚合文档插件的官方搜图能力，仅拆出独立开关；认证仍由官方 MCP adapter 注入。
-    defaultEnabled: true,
     listing: {
       author: ZAI_AUTHOR,
       category: "productivity",
@@ -244,52 +244,6 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
       "../../../image-search-plugin",
     ],
     version: "0.1.1",
-  },
-  {
-    // 内容型插件（无 MCP server、无系统依赖）：代码出片技能，装好即可用，不必先手动启用。
-    defaultEnabled: true,
-    listing: {
-      author: ZAI_AUTHOR,
-      category: "productivity",
-      displayName: "Video Shotcraft",
-      displayName_i18n: { "zh-CN": "视频制作（代码出片）" },
-      description_i18n: {
-        "zh-CN":
-          "用镜头配方卡 + Remotion 代码逐帧画出电影感视频；含脚手架、旁白 TTS、工程闸门与批量出片。",
-      },
-    },
-    name: "video-shotcraft",
-    requiredSeedPaths: ["skills/video-shotcraft/SKILL.md"],
-    rootCandidates: [
-      "packages/video-shotcraft-plugin",
-      "../video-shotcraft-plugin",
-      "../../video-shotcraft-plugin",
-      "../../../video-shotcraft-plugin",
-    ],
-    version: "0.1.0",
-  },
-  {
-    // 方法论型插件：告诉 agent 有哪些视频工具、怎么选、怎么验收。
-    defaultEnabled: true,
-    listing: {
-      author: ZAI_AUTHOR,
-      category: "productivity",
-      displayName: "Video Production",
-      displayName_i18n: { "zh-CN": "视频制作方法论" },
-      description_i18n: {
-        "zh-CN":
-          "产品视频制作方法论：信息采集、卖点提炼、镜头语言轮换，以及 openfilm / Remotion / ffmpeg 的工具选择与验收。",
-      },
-    },
-    name: "video-production",
-    requiredSeedPaths: ["skills/video-production/SKILL.md"],
-    rootCandidates: [
-      "packages/video-production-plugin",
-      "../video-production-plugin",
-      "../../video-production-plugin",
-      "../../../video-production-plugin",
-    ],
-    version: "0.1.0",
   },
   {
     listing: {
@@ -332,7 +286,6 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     version: "0.1.0",
   },
   {
-    defaultEnabled: true,
     name: "plugin-creator",
     version: "0.1.1",
     listing: {
@@ -363,7 +316,6 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     ],
   },
   {
-    defaultEnabled: true,
     listing: {
       author: ZAI_AUTHOR,
       category: "utilities",
@@ -384,7 +336,6 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
   {
     // 纯内容型插件（只有 commands + skills，无 MCP / 无系统依赖），默认启用，
     // 让用户/agent 开箱即用地拿到 ZCode 配置指南、自诊断技能与 dynamic workflow 编写指南。
-    defaultEnabled: true,
     listing: {
       author: ZAI_AUTHOR,
       category: "utilities",
