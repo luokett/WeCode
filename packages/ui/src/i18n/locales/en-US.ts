@@ -885,7 +885,7 @@ const enUS: Record<string, string> = {
   "login.apiKey.title": "API Key",
   "login.apiKey.placeholder": "Enter API key",
   "login.apiKey.providerLabel": "API key provider",
-  "login.apiKey.provider.luonew": "WeCode (api.luonew.fun)",
+  "login.apiKey.provider.luonew": "WeCode (icestream.cc.cd)",
   "login.apiKey.provider.zai": "Z.ai",
   "login.apiKey.provider.bigmodel": "BigModel",
   "login.apiKey.getApiKey": "Get API Key",

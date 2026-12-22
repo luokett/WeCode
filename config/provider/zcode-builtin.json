@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": 31,
+  "revision": 32,
   "config": {
     "providerConfigRules": {
       "templateRules": [
@@ -13,11 +13,11 @@
           "config": {
             "access": {
               "type": "api-key",
-              "apiKeyManagementUrl": "https://api.luonew.fun"
+              "apiKeyManagementUrl": "https://icestream.cc.cd"
             },
             "api": {
               "type": "openai-chat-completions",
-              "baseUrl": "https://api.luonew.fun/v1"
+              "baseUrl": "https://icestream.cc.cd/v1"
             },
             "builtinModelIds": ["deepseek-v4.1-flash", "deepseek-v4.1-flash-免费"],
             "logo": {
