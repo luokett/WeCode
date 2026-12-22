@@ -161,7 +161,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     ] as const
   ).map(
     ([name, skill, displayName, chineseName]): OfficialPluginDefinition => ({
-      defaultEnabled: true,
+      // WeCode 瘦身：文档类插件默认关闭，需要时在设置里自选开启。
       listing: {
         author: ZAI_AUTHOR,
         category: "productivity",
@@ -184,7 +184,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
   ),
   {
     // 沿用原聚合文档插件的官方搜图能力，仅拆出独立开关；认证仍由官方 MCP adapter 注入。
-    defaultEnabled: true,
+    // WeCode 瘦身：默认关闭，设置里自选开启。
     listing: {
       author: ZAI_AUTHOR,
       category: "productivity",
@@ -243,7 +243,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     version: "0.1.0",
   },
   {
-    defaultEnabled: true,
+    // WeCode 瘦身：默认关闭，设置里自选开启。
     name: "plugin-creator",
     version: "0.1.1",
     listing: {
@@ -274,7 +274,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
     ],
   },
   {
-    defaultEnabled: true,
+    // WeCode 瘦身：默认关闭，设置里自选开启。
     listing: {
       author: ZAI_AUTHOR,
       category: "utilities",
@@ -295,7 +295,7 @@ export const OFFICIAL_PLUGIN_DEFINITIONS: readonly OfficialPluginDefinition[] = 
   {
     // 纯内容型插件（只有 commands + skills，无 MCP / 无系统依赖），默认启用，
     // 让用户/agent 开箱即用地拿到 ZCode 配置指南、自诊断技能与 dynamic workflow 编写指南。
-    defaultEnabled: true,
+    // WeCode 瘦身：默认关闭，设置里自选开启。
     listing: {
       author: ZAI_AUTHOR,
       category: "utilities",
