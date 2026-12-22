@@ -38,7 +38,6 @@ import { reportUiLaunchToInput } from "@/lib/uiPerfArmsTelemetry.js";
 import { countAllUnreadTasks } from "@/lib/unreadTaskCount.js";
 import {
   isProviderStartupSyncPending,
-  shouldEnableProviderAvailabilityLoginEntryGuard,
   shouldResolveProviderStartupState,
   shouldBlockRootRender,
   shouldShowRootStartupLoading,
@@ -117,12 +116,8 @@ interface RemoteConnectionOpenPreference {
   preferredWslDistro?: string;
 }
 
-type WelcomeScreenOpenReason =
-  | "startup-provider-required"
-  | "manual-login"
-  | "provider-request"
-  | "logout-provider-required"
-  | "session-expired";
+// 可选登录：登录页只由用户主动触发（左下角入口/连接请求），系统事件不再自动弹。
+type WelcomeScreenOpenReason = "manual-login" | "provider-request";
 
 function WebRemoteControlTaskSync({
   syncWebRemoteControlTasks,
@@ -364,9 +359,11 @@ function RootInner({
     codingPlanSubscriptionService: services.codingPlanSubscriptionService,
   });
   const [welcomeScreenOpenReason, setWelcomeScreenOpenReason] =
-    useState<WelcomeScreenOpenReason | null>(() =>
-      consumeZcodeJwtInvalidRestartMarker() ? "session-expired" : null,
-    );
+    useState<WelcomeScreenOpenReason | null>(() => {
+      // 仍消费 JWT 失效标记避免残留；可选登录下不再自动弹登录页。
+      consumeZcodeJwtInvalidRestartMarker();
+      return null;
+    });
   // WeCode: 网关登录持久化——本地有已保存会话时重启自动进入，不再每次启动都弹登录页。
   // null = 本地凭据读取中；false = 没有已保存会话（首次使用或已退出登录）。
   const [gateSessionRestored, setGateSessionRestored] = useState<boolean | null>(null);
@@ -393,7 +390,7 @@ function RootInner({
           !overview.ok &&
           /登录已过期|未登录|401|403/.test(overview.error)
         ) {
-          setWelcomeScreenOpenReason("session-expired");
+          toast(intl.formatMessage({ id: "login.expired.toastReconnect" }));
         }
       } catch {
         // 后台校验失败不阻塞启动。
@@ -657,14 +654,10 @@ function RootInner({
       rootProviderAvailability.hydrated || rootModelSelectionRead.state.status === "error",
   });
   const isWebRemoteControlRoot = Boolean(webRemoteControlWorkspaceSwitcher);
-  const providerAvailabilityLoginEntryGuardEnabled =
-    shouldEnableProviderAvailabilityLoginEntryGuard({
-      isWebRemoteControlRoot,
-    });
   const { startupCheckCompleted: providerAvailabilityStartupCheckCompleted } =
     useProviderAvailabilityLoginEntryGuard({
-      // 有已保存的网关会话时，启动门禁不再抢登录页（重启自动登录，出错才重登）。
-      enabled: providerAvailabilityLoginEntryGuardEnabled && gateSessionRestored !== true,
+      // 可选登录：冷启动不强制弹登录页，门禁关闭；hook 保留以维持 startupCheckCompleted 语义。
+      enabled: false,
       user,
       isRestoringOAuthSession:
         isResolvingStartupAuthState || providerStartupSyncPending || gateSessionRestored === null,
@@ -676,24 +669,16 @@ function RootInner({
           : undefined,
       refreshProviderState,
       readModelSelectionView: readRootModelSelectionView,
-      setLoginEntryOpen: (open) => {
-        setWelcomeScreenOpenReason((currentReason) => {
-          if (open) {
-            return "startup-provider-required";
-          }
-          // JWT 过期提示确认后会先写入 session-expired，随后 provider
-          // 启动门禁以 open=false 收尾。这里若无条件清空，会覆盖重新登录页并回到工作区。
-          // 门禁只能关闭自己拥有的启动登录态，不能清理其它交互来源的 reason。
-          return currentReason === "startup-provider-required" ? null : currentReason;
-        });
-      },
+      // 门禁已关闭，此回调不会被触发；保留签名满足 hook 接口。
+      setLoginEntryOpen: () => {},
     });
   const isResolvingProviderStartupState = shouldResolveProviderStartupState({
     isWebRemoteControlRoot,
     providerStartupSyncPending,
     providerAvailabilityStartupCheckCompleted,
   });
-  const isStartupProviderLoginEntryOpen = welcomeScreenOpenReason === "startup-provider-required";
+  // 可选登录：启动登录页已取消，恒为 false（保留变量供下方恢复门禁引用）。
+  const isStartupProviderLoginEntryOpen = false;
   // 首次安装时 provider 登录入口判定晚于 workspace 注入，ChatView 会先 mount 并触发草稿预热。
   // 这里把 provider 启动检查纳入 workspace 恢复门禁，避免未连接账号前启动 ZCode session。
   const canRestoreWorkspaceSession =
@@ -718,8 +703,9 @@ function RootInner({
     setDirectoryBrowserOpen(true);
   }, []);
   const handleReauthenticationRequired = useCallback(() => {
-    setWelcomeScreenOpenReason("session-expired");
-  }, []);
+    // 可选登录：鉴权失效不整页弹登录，提示从左下角重新连接。
+    toast(intl.formatMessage({ id: "login.expired.toastReconnect" }));
+  }, [intl]);
   const {
     setWorkspaceActionError,
     startDraftInWorkspace,
@@ -751,9 +737,8 @@ function RootInner({
     updateAppSettings,
     setOAuthError,
     setUser,
-    onProviderFamilyDomainClearedAfterLogout: () => {
-      setWelcomeScreenOpenReason("logout-provider-required");
-    },
+    // 可选登录：退出后留在主界面未连接态，不自动弹登录页。
+    onProviderFamilyDomainClearedAfterLogout: () => {},
     userId: user?.id,
     onOpenRemoteConnection: allowRemoteWorkspace ? handleOpenRemoteConnection : undefined,
     workbenchGroupClientMode: isWebRemoteControlRoot
@@ -1201,11 +1186,7 @@ function RootInner({
   const handleWelcomeScreenComplete = useCallback(
     async (reason: LoginCompleteReason) => {
       await refreshAppSettings();
-      if (
-        welcomeScreenOpenReason !== "startup-provider-required" ||
-        workspaceShellPath ||
-        !allowOpenWorkspace
-      ) {
+      if (workspaceShellPath || !allowOpenWorkspace) {
         setWelcomeScreenOpenReason(null);
         return;
       }

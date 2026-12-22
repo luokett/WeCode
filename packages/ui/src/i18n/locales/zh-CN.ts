@@ -906,6 +906,7 @@ const zhCN: Record<string, string> = {
   "login.expired.title": "登录已过期",
   "login.expired.description": "为了保障账号安全，请重新登录。",
   "login.expired.action": "重新登录",
+  "login.expired.toastReconnect": "登录已过期，可点击左下角用户入口重新连接",
   "login.expired.restart": "确认并重启",
   "login.useApiKey": "使用 API key",
   "login.apiKey.title": "API Key",

@@ -996,6 +996,7 @@ const enUS: Record<string, string> = {
   "login.expired.title": "Your session has expired",
   "login.expired.description": "To keep your account secure, please sign in again.",
   "login.expired.action": "Sign in again",
+  "login.expired.toastReconnect": "Session expired. Use the account entry at the bottom left to reconnect.",
   "login.expired.restart": "Confirm and restart",
   "login.useApiKey": "Use API key",
   "login.apiKey.title": "API Key",
