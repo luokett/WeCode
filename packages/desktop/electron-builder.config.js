@@ -808,10 +808,9 @@ export default {
   // OAuth deep link 协议注册（macOS 打包后需要 Info.plist 中声明 CFBundleURLTypes）
   protocols: [
     {
-      // 协议处理器的展示名之前使用小写 scheme，打包产物里的协议描述无法体现产品名。
-      // 展示名跟随安装包身份；scheme 仍保持 zcode，因此两个应用中最后注册者会成为默认 handler。
+      // WeCode 只注册 wecode://，不抢官方 ZCode 的 zcode:// 协议。
       name: desktopProductIdentity.productName,
-      schemes: ["zcode"],
+      schemes: ["wecode"],
     },
   ],
   mac: {

@@ -8,9 +8,11 @@ import {
   type LinuxDeepLinkRegistrationLogger,
 } from "./desktopLinuxXdg.js";
 
-const LINUX_DEEP_LINK_DESKTOP_FILE = "zcode.desktop";
-const LINUX_DEEP_LINK_MIME_TYPE = "x-scheme-handler/zcode";
-// 归属标记：用于识别用户级 zcode.desktop 是否由本应用写入（历史所有版本都带这行 Comment）。
+const LINUX_DEEP_LINK_DESKTOP_FILE = "wecode.desktop";
+  const LINUX_DEEP_LINK_MIME_TYPE = "x-scheme-handler/wecode";
+  // 旧版曾注册 wecode.desktop/zcode://（与官方抢协议）；升级时清理本应用写入的遗留条目。
+  const LEGACY_LINUX_DEEP_LINK_DESKTOP_FILE = "zcode.desktop";
+// 归属标记：用于识别用户级 wecode.desktop 是否由本应用写入（历史所有版本都带这行 Comment）。
 const LINUX_DESKTOP_ENTRY_OWNERSHIP_MARKER = "Comment=WeCode Desktop App";
 
 type LinuxDesktopEnv = {
@@ -188,18 +190,18 @@ function removeOwnedUserDesktopEntry(
     return;
   }
   if (!isOwnedDesktopEntry(desktopFilePath)) {
-    logger.warn("[deep-link] Linux 用户级 zcode.desktop 非本应用写入，保留不清理", {
+    logger.warn("[deep-link] Linux 用户级 wecode.desktop 非本应用写入，保留不清理", {
       desktopFilePath,
     });
     return;
   }
   try {
     rmSync(desktopFilePath);
-    logger.info("[deep-link] 已清理遗留的用户级 zcode.desktop，恢复系统级条目", {
+    logger.info("[deep-link] 已清理遗留的用户级 wecode.desktop，恢复系统级条目", {
       desktopFilePath,
     });
   } catch (error) {
-    logger.warn("[deep-link] 清理遗留用户级 zcode.desktop 失败", { desktopFilePath, error });
+    logger.warn("[deep-link] 清理遗留用户级 wecode.desktop 失败", { desktopFilePath, error });
   }
 }
 
@@ -233,19 +235,24 @@ export function registerLinuxDeepLinkProtocol(options: RegisterLinuxDeepLinkProt
   let protocolRegistered = false;
   const runCommand = options.runCommand ?? runXdgCommand;
 
-  // 用户级 zcode.desktop 在 XDG
+  // 用户级 wecode.desktop 在 XDG
   // 解析中永远优先于系统级同名条目。rpm/deb 安装后，旧 AppImage 写入的用户级条目会把
-  // /usr/share/applications/zcode.desktop 持续遮蔽，快捷方式和 zcode:// deep link 一直
+  // /usr/share/applications/wecode.desktop 持续遮蔽，快捷方式和 zcode:// deep link 一直
   // 指向旧 AppImage（文件还在时）或直接失效（文件被删后），只有手动跑一次新版才会被覆盖。
   // 现在只要检测到系统级同 ID 条目：
   // - 系统安装形态（rpm/deb）运行时：清掉本应用写入的遗留用户级条目，且不再写用户级；
   // - AppImage 运行时：不再写用户级条目和用户级图标，避免旧 AppImage 再度遮蔽系统安装。
-  // 用户手写的自定义 zcode.desktop（无归属标记）不受影响，保留不清理。
+  // 用户手写的自定义 wecode.desktop（无归属标记）不受影响，保留不清理。
   const systemDesktopEntryPath = findSystemLevelDesktopEntryPath(
     options.systemApplicationDirs ?? resolveLinuxSystemApplicationDirs(options.env),
   );
 
   try {
+    // 清理旧版写入的用户级 wecode.desktop（归属标记匹配才删，不误删官方/用户自写条目）。
+    removeOwnedUserDesktopEntry(
+      join(applicationsDir, LEGACY_LINUX_DEEP_LINK_DESKTOP_FILE),
+      options.logger,
+    );
     let changed = false;
     if (systemDesktopEntryPath) {
       options.logger.info("[deep-link] Linux 系统级 desktop entry 已存在", {

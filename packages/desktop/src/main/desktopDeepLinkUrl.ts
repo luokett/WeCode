@@ -1,5 +1,12 @@
-const DEEP_LINK_SCHEME = "zcode";
-const DEEP_LINK_RE = /\bzcode:(?:\/\/|\/)?[^\s"'<>]+/i;
+// WeCode 只注册 wecode://（不抢官方 ZCode 的 zcode://）；解析层兼容旧 zcode://
+  // 链接被直接投递到本进程的场景（argv/second-instance）。
+  const DEEP_LINK_SCHEME = "wecode";
+  const LEGACY_DEEP_LINK_SCHEME = "zcode";
+  const DEEP_LINK_RE = /\b(?:wecode|zcode):(?:\/\/|\/)?[^\s"'<>]+/i;
+
+  function isDeepLinkProtocol(protocol: string): boolean {
+    return protocol === `${DEEP_LINK_SCHEME}:` || protocol === `${LEGACY_DEEP_LINK_SCHEME}:`;
+  }
 const OAUTH_CALLBACK_HOSTS = new Set(["oauth"]);
 const PAYMENT_CALLBACK_HOST = "payment";
 const WORKSPACE_OPEN_HOST = "workspace";
@@ -15,7 +22,7 @@ function normalizeOAuthCallbackPath(pathname: string): string {
 }
 
 export function isOAuthCallbackUrl(parsedUrl: URL): boolean {
-  if (parsedUrl.protocol !== `${DEEP_LINK_SCHEME}:`) {
+  if (!isDeepLinkProtocol(parsedUrl.protocol)) {
     return false;
   }
 
@@ -35,7 +42,7 @@ export function isOAuthCallbackUrl(parsedUrl: URL): boolean {
 }
 
 export function isPaymentCallbackUrl(parsedUrl: URL): boolean {
-  if (parsedUrl.protocol !== `${DEEP_LINK_SCHEME}:`) {
+  if (!isDeepLinkProtocol(parsedUrl.protocol)) {
     return false;
   }
 
@@ -53,7 +60,7 @@ export function isPaymentCallbackUrl(parsedUrl: URL): boolean {
 }
 
 export function isWorkspaceOpenUrl(parsedUrl: URL): boolean {
-  if (parsedUrl.protocol !== `${DEEP_LINK_SCHEME}:`) {
+  if (!isDeepLinkProtocol(parsedUrl.protocol)) {
     return false;
   }
 
@@ -81,7 +88,7 @@ export function extractWorkspaceOpenPath(parsedUrl: URL): string | null {
 
 export function isShareImportUrl(parsedUrl: URL): boolean {
   return (
-    parsedUrl.protocol === `${DEEP_LINK_SCHEME}:` &&
+    isDeepLinkProtocol(parsedUrl.protocol) &&
     parsedUrl.hostname === SHARE_IMPORT_HOST &&
     normalizeOAuthCallbackPath(parsedUrl.pathname) === "/import"
   );
