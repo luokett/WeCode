@@ -29,6 +29,7 @@ import { createOpenAIResponsesJsonCompatFetch } from "./openai-responses-json-co
 import { createModelOptionMapFetch, type RawRequestBodyCapture } from "./model-option-map-fetch.js";
 import { createNetworkProxyFetch } from "../network/proxy-fetch.js";
 import { createProviderEndpointRoutingFetch } from "./provider-endpoint-routing-fetch.js";
+import { createWeCodeEndpointRotationFetch } from "./wecode-endpoint-rotation.js";
 import { normalizeModelTlsFailure } from "./failure-tls.js";
 import {
   mergeModelRequestHeaders,
@@ -285,14 +286,17 @@ export class AiSdkModelExecution {
     // SDK 会合并 factory 默认 header；必须在这里去掉静态来源，才能保证缺失时真正省略。
     const headers = withoutModelQuerySourceHeader(providerConfig.headers);
     const networkTransport = this.resolveProviderTransport(providerId);
+    // WeCode 线路轮换在最外层网络出口：默认 icestream，失败自动切网站名单/兜底线路；
+    // 非 WeCode 域名在模块内原样透传，不影响其它 provider。
+    const rotationTransport = createWeCodeEndpointRotationFetch({ fetch: networkTransport });
     // ID 属于当前 attempt，不能放入按 Provider 缓存的 transport，避免切换账号后串用。
     const providerTransport = this.endpointRoutingPort
       ? createProviderEndpointRoutingFetch({
-          fetch: networkTransport,
+          fetch: rotationTransport,
           routingPort: this.endpointRoutingPort,
           apiKeyId,
         })
-      : networkTransport;
+      : rotationTransport;
     const requestTransport = this.requestSecurity.protectTransport({
       providerId,
       providerConfig,
@@ -475,12 +479,13 @@ export function createProviderBusinessErrorFetch(
   options: ProviderBusinessErrorFetchOptions,
 ): ProviderFetch {
   const networkFetch = createProviderProxyFetch(options);
+  const rotationFetch = createWeCodeEndpointRotationFetch({ fetch: networkFetch });
   const baseFetch = options.endpointRoutingPort
     ? createProviderEndpointRoutingFetch({
-        fetch: networkFetch,
+        fetch: rotationFetch,
         routingPort: options.endpointRoutingPort,
       })
-    : networkFetch;
+    : rotationFetch;
 
   return async (input, init) => {
     let response: Response;
