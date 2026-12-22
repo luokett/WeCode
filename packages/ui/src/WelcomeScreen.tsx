@@ -349,14 +349,6 @@ function LoginPanel({ active, onComplete }: LoginPanelProps) {
                 >
                   {intl.formatMessage({ id: "login.useApiKey" })}
                 </Button>
-                <Button
-                  variant="link"
-                  className="h-7 w-full text-ui-base text-foreground-subtle hover:text-foreground"
-                  size="lg"
-                  onClick={() => void onComplete("skip")}
-                >
-                  {intl.formatMessage({ id: "login.skip" })}
-                </Button>
               </div>
             ) : null}
           </div>

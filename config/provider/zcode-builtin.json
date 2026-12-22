@@ -1,31 +1,9 @@
 {
   "schemaVersion": 1,
-  "revision": 32,
+  "revision": 30,
   "config": {
     "providerConfigRules": {
       "templateRules": [
-        {
-          "templateId": "luonew-api",
-          "templateNameMap": {
-            "zh-CN": "WeCode",
-            "en-US": "WeCode"
-          },
-          "config": {
-            "access": {
-              "type": "api-key",
-              "apiKeyManagementUrl": "https://icestream.cc.cd"
-            },
-            "api": {
-              "type": "openai-chat-completions",
-              "baseUrl": "https://icestream.cc.cd/v1"
-            },
-            "builtinModelIds": ["deepseek-v4.1-flash", "deepseek-v4.1-flash-免费"],
-            "logo": {
-              "type": "builtin",
-              "key": "deepseek"
-            }
-          }
-        },
         {
           "templateId": "zai-api",
           "templateNameMap": {

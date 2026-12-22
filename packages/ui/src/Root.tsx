@@ -203,11 +203,9 @@ function RootInner({
     update: updateAppSettings,
   } = useSettings();
   const [welcomeScreenOpenReason, setWelcomeScreenOpenReason] =
-    useState<WelcomeScreenOpenReason | null>(() => {
-      // WeCode: JWT 失效只清标记、不强制弹登录页，用户可从左下角自选重连。
-      consumeZcodeJwtInvalidRestartMarker();
-      return null;
-    });
+    useState<WelcomeScreenOpenReason | null>(() =>
+      consumeZcodeJwtInvalidRestartMarker() ? "session-expired" : null,
+    );
   const [providerFamilyDomainMigrationComplete, setProviderFamilyDomainMigrationComplete] =
     useState(false);
   const loginEntryRequest = useZCodeStore((state) => state.loginEntryRequest);
@@ -486,7 +484,7 @@ function RootInner({
     setDirectoryBrowserOpen(true);
   }, []);
   const handleReauthenticationRequired = useCallback(() => {
-    // WeCode: 会话过期不强制登录，只保持未连接状态，入口在左下角用户区。
+    setWelcomeScreenOpenReason("session-expired");
   }, []);
   const {
     setWorkspaceActionError,
@@ -520,7 +518,7 @@ function RootInner({
     setOAuthError,
     setUser,
     onProviderFamilyDomainClearedAfterLogout: () => {
-      // WeCode: 退出后不强制重新登录，留在主界面未连接状态。
+      setWelcomeScreenOpenReason("logout-provider-required");
     },
     userId: user?.id,
     onOpenRemoteConnection: allowRemoteWorkspace ? handleOpenRemoteConnection : undefined,
