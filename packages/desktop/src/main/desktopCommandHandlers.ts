@@ -10,17 +10,17 @@ import {
   type AppSettings,
   type DesktopCommandId,
   type Locale,
-  resolveRuntimeWeCodeEndpointOrigin,
+  resolveRuntimeZCodeEndpointOrigin,
   ZCODE_ENV,
   ZCODE_PRODUCT_FLAVOR,
-  buildWeCodeEndpointUrls,
+  buildZCodeEndpointUrls,
   getCommunityUrlFromConfigs,
   getFeedbackUrlFromConfig,
   resolveHelpAppConfig,
-  normalizeWeCodeEndpointOrigin,
-  resolveWeCodeEndpointOrigin,
+  normalizeZCodeEndpointOrigin,
+  resolveZCodeEndpointOrigin,
 } from "@zcode/shared";
-import { readWeCodeStdioTapDevState, setWeCodeStdioTapDevEnabled } from "@zcode/services/node";
+import { readZCodeStdioTapDevState, setZCodeStdioTapDevEnabled } from "@zcode/services/node";
 import { showAboutDialog } from "./about.js";
 import { checkForUpdateMenuClick } from "./autoUpdater.js";
 import { exportLogs } from "./exportLogs.js";
@@ -406,15 +406,15 @@ function showWeCodeEndpointPromptWindow(options: {
 async function setWeCodeEndpointOverride(options: {
   value: string | undefined;
   settingService: { update(patch: { zcodeEndpointOrigin?: string | undefined }): Promise<void> };
-  onWeCodeEndpointChanged: () => Promise<void> | void;
+  onZCodeEndpointChanged: () => Promise<void> | void;
   logger: { warn: (...args: unknown[]) => void };
 }) {
   if (ZCODE_ENV === "production") {
     return;
   }
-  const normalized = options.value ? normalizeWeCodeEndpointOrigin(options.value) : undefined;
+  const normalized = options.value ? normalizeZCodeEndpointOrigin(options.value) : undefined;
   await options.settingService.update({ zcodeEndpointOrigin: normalized });
-  await options.onWeCodeEndpointChanged();
+  await options.onZCodeEndpointChanged();
 }
 
 async function persistDesktopZoomLevel(options: {
@@ -433,11 +433,11 @@ async function persistDesktopZoomLevel(options: {
 
 function toggleWeCodeStdioTapDevProxy(options: {
   logger: { info: (...args: unknown[]) => void };
-  updateWeCodeStdioTapDevMenuState: () => void;
+  updateZCodeStdioTapDevMenuState: () => void;
 }) {
-  const current = readWeCodeStdioTapDevState();
-  const next = setWeCodeStdioTapDevEnabled(!current.enabled);
-  options.updateWeCodeStdioTapDevMenuState();
+  const current = readZCodeStdioTapDevState();
+  const next = setZCodeStdioTapDevEnabled(!current.enabled);
+  options.updateZCodeStdioTapDevMenuState();
   options.logger.info("[stdio-tap] dev proxy toggled", {
     enabled: next.enabled,
     visible: next.visible,
@@ -451,7 +451,7 @@ function resolveChangelogUrl(
 ): string {
   // 帮助菜单里的外链以前只有固定英文地址，切到中文界面后仍会落到英文 changelog。
   // 这里统一收口到主进程按当前应用语言分流，避免菜单模板里手写分支后续再出现多处不一致。
-  const origin = buildWeCodeEndpointUrls(endpointOrigin).origin;
+  const origin = buildZCodeEndpointUrls(endpointOrigin).origin;
   return locale === "zh-CN" ? `${origin}/cn/changelog` : `${origin}/en/changelog`;
 }
 
@@ -467,7 +467,7 @@ async function resolveCurrentWeCodeEndpointOrigin(settingService: {
   envBaseOrigin?: string | null;
 }): Promise<string> {
   const settings = await settingService.get();
-  return resolveWeCodeEndpointOrigin({
+  return resolveZCodeEndpointOrigin({
     env: ZCODE_ENV,
     envBaseOrigin: settingService.envBaseOrigin,
     overrideOrigin: settings.zcodeEndpointOrigin,
@@ -483,9 +483,9 @@ export async function executeDesktopCommand(options: {
     warn: (...args: unknown[]) => void;
     error: (...args: unknown[]) => void;
   };
-  updateWeCodeStdioTapDevMenuState: () => void;
+  updateZCodeStdioTapDevMenuState: () => void;
   onDesktopZoomChanged?: (zoomLevel: number) => Promise<void> | void;
-  onWeCodeEndpointChanged: () => Promise<void> | void;
+  onZCodeEndpointChanged: () => Promise<void> | void;
   onRelaunchApp: () => Promise<void>;
   settingService: {
     get(): Promise<Pick<AppSettings, "zcodeEndpointOrigin" | "desktopZoomLevel">>;
@@ -618,29 +618,29 @@ export async function executeDesktopCommand(options: {
     case DesktopCommandIds.OpenResourceManager:
       openResourceManager();
       return;
-    case DesktopCommandIds.ToggleWeCodeStdioTapDevProxy:
+    case DesktopCommandIds.ToggleZCodeStdioTapDevProxy:
       toggleWeCodeStdioTapDevProxy({
         logger: options.logger,
-        updateWeCodeStdioTapDevMenuState: options.updateWeCodeStdioTapDevMenuState,
+        updateZCodeStdioTapDevMenuState: options.updateZCodeStdioTapDevMenuState,
       });
       return;
-    case DesktopCommandIds.SetWeCodeEndpointProduction:
+    case DesktopCommandIds.SetZCodeEndpointProduction:
       await setWeCodeEndpointOverride({
         value: DEFAULT_ZCODE_ENDPOINT_ORIGIN,
         settingService: options.settingService,
-        onWeCodeEndpointChanged: options.onWeCodeEndpointChanged,
+        onZCodeEndpointChanged: options.onZCodeEndpointChanged,
         logger: options.logger,
       });
       return;
-    case DesktopCommandIds.SetWeCodeEndpointTest:
+    case DesktopCommandIds.SetZCodeEndpointTest:
       await setWeCodeEndpointOverride({
-        value: options.zcodeEndpointEnvBaseOrigin ?? resolveRuntimeWeCodeEndpointOrigin(),
+        value: options.zcodeEndpointEnvBaseOrigin ?? resolveRuntimeZCodeEndpointOrigin(),
         settingService: options.settingService,
-        onWeCodeEndpointChanged: options.onWeCodeEndpointChanged,
+        onZCodeEndpointChanged: options.onZCodeEndpointChanged,
         logger: options.logger,
       });
       return;
-    case DesktopCommandIds.SetWeCodeEndpointCustom: {
+    case DesktopCommandIds.SetZCodeEndpointCustom: {
       const current =
         (await options.settingService.get()).zcodeEndpointOrigin ?? DEFAULT_ZCODE_ENDPOINT_ORIGIN;
       const value = await promptCustomWeCodeEndpoint(targetWindow, current);
@@ -651,7 +651,7 @@ export async function executeDesktopCommand(options: {
         await setWeCodeEndpointOverride({
           value,
           settingService: options.settingService,
-          onWeCodeEndpointChanged: options.onWeCodeEndpointChanged,
+          onZCodeEndpointChanged: options.onZCodeEndpointChanged,
           logger: options.logger,
         });
       } catch (error) {
@@ -664,11 +664,11 @@ export async function executeDesktopCommand(options: {
       }
       return;
     }
-    case DesktopCommandIds.ResetWeCodeEndpoint:
+    case DesktopCommandIds.ResetZCodeEndpoint:
       await setWeCodeEndpointOverride({
         value: undefined,
         settingService: options.settingService,
-        onWeCodeEndpointChanged: options.onWeCodeEndpointChanged,
+        onZCodeEndpointChanged: options.onZCodeEndpointChanged,
         logger: options.logger,
       });
       return;

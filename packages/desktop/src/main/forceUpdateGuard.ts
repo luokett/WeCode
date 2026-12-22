@@ -1,7 +1,7 @@
 import {
   DEFAULT_ZCODE_ENDPOINT_ORIGIN,
   ZCODE_VERSION,
-  buildWeCodeEndpointUrls,
+  buildZCodeEndpointUrls,
   getForceUpdateMinimalVersionFromConfig,
   resolveForceUpdateRequirement,
   type ForceUpdateRequirement,
@@ -46,7 +46,7 @@ interface ForceUpdateGuardOptions {
 
 function resolveForceUpdateClientConfigUrl(endpointOrigin = DEFAULT_ZCODE_ENDPOINT_ORIGIN): string {
   const url = new URL(
-    `${buildWeCodeEndpointUrls(endpointOrigin).origin}${ZCODE_CLIENT_CONFIG_API_PATH}`,
+    `${buildZCodeEndpointUrls(endpointOrigin).origin}${ZCODE_CLIENT_CONFIG_API_PATH}`,
   );
   url.searchParams.set("app_version", ZCODE_VERSION);
   url.searchParams.set("platform", `${process.platform}-${process.arch}`);
@@ -185,7 +185,7 @@ function resolveForceUpdateDownloadUrl(
   locale: Locale,
   endpointOrigin = DEFAULT_ZCODE_ENDPOINT_ORIGIN,
 ): string {
-  const origin = buildWeCodeEndpointUrls(endpointOrigin).origin;
+  const origin = buildZCodeEndpointUrls(endpointOrigin).origin;
   return locale === "zh-CN" ? `${origin}/cn` : `${origin}/en`;
 }
 
