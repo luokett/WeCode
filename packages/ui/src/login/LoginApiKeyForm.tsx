@@ -176,6 +176,13 @@ export function LoginApiKeyForm({ onCancel, onSaved, onSkipped }: LoginApiKeyFor
               </SelectTrigger>
               <SelectContent align="end" className="rounded-lg">
                 <SelectItem
+                  value="luonew"
+                  className="rounded-md"
+                  data-testid={testId(TID_LOGIN_API_KEY_PROVIDER_ITEM, "luonew")}
+                >
+                  {intl.formatMessage({ id: "login.apiKey.provider.luonew" })}
+                </SelectItem>
+                <SelectItem
                   value="zai"
                   className="rounded-md"
                   data-testid={testId(TID_LOGIN_API_KEY_PROVIDER_ITEM, "zai")}

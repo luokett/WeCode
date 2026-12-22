@@ -806,6 +806,7 @@ const zhCN: Record<string, string> = {
   "login.apiKey.title": "API Key",
   "login.apiKey.placeholder": "输入 API key",
   "login.apiKey.providerLabel": "API key 提供方",
+  "login.apiKey.provider.luonew": "WeCode（api.luonew.fun）",
   "login.apiKey.provider.zai": "Z.ai",
   "login.apiKey.provider.bigmodel": "BigModel",
   "login.apiKey.getApiKey": "获取 API Key",

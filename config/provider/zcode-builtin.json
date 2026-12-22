@@ -1,9 +1,31 @@
 {
   "schemaVersion": 1,
-  "revision": 30,
+  "revision": 31,
   "config": {
     "providerConfigRules": {
       "templateRules": [
+        {
+          "templateId": "luonew-api",
+          "templateNameMap": {
+            "zh-CN": "WeCode",
+            "en-US": "WeCode"
+          },
+          "config": {
+            "access": {
+              "type": "api-key",
+              "apiKeyManagementUrl": "https://api.luonew.fun"
+            },
+            "api": {
+              "type": "openai-chat-completions",
+              "baseUrl": "https://api.luonew.fun/v1"
+            },
+            "builtinModelIds": ["deepseek-v4.1-flash", "deepseek-v4.1-flash-免费"],
+            "logo": {
+              "type": "builtin",
+              "key": "deepseek"
+            }
+          }
+        },
         {
           "templateId": "zai-api",
           "templateNameMap": {
