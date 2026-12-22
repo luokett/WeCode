@@ -41,7 +41,9 @@ export function shouldShowRootStartupLoading(state: RootStartupLoadingVisibility
 }
 
 export function shouldEnableProviderAvailabilityLoginEntryGuard(): boolean {
-  return true;
+  // WeCode: 登录不强制。无可用 provider 时直接进主界面，
+  // 连接网站改由左下角用户区自选触发，不再启动拦截。
+  return false;
 }
 
 export function shouldResolveProviderStartupState(state: ProviderStartupResolutionState): boolean {
