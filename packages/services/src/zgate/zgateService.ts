@@ -31,7 +31,39 @@ import type { ICredentialService } from "../credential/credential.js";
 import { createServiceLogger } from "../logger/serviceLogger.js";
 import type { IZGateService } from "./zgate.js";
 
-const DEFAULT_PANEL_ORIGIN = "https://api.luonew.fun";
+// 线路：默认 icestream，api.luonew.fun 兜底；名单受网站 /api/status 的 api_info 调节。
+const DEFAULT_PANEL_ORIGIN = "https://icestream.cc.cd";
+const FALLBACK_PANEL_ORIGIN = "https://api.luonew.fun";
+const WECODE_LINE_ORIGINS: readonly string[] = [DEFAULT_PANEL_ORIGIN, FALLBACK_PANEL_ORIGIN];
+const LINE_COOLDOWN_MS = 60_000;
+
+function isWeCodeLineOrigin(origin: string): boolean {
+  const normalized = normalizeOrigin(origin);
+  return normalized !== null && WECODE_LINE_ORIGINS.includes(normalized);
+}
+
+/** 从 /api/status 解析线路名单：icestream 钉第一，网站其余按序，兜底永远在列。 */
+function parseLineListFromStatus(payload: unknown): string[] {
+  const data = asRecord(asRecord(payload)?.data);
+  const apiInfo = data?.api_info;
+  const collected: string[] = [];
+  if (Array.isArray(apiInfo)) {
+    for (const item of apiInfo) {
+      const url = asRecord(item)?.url;
+      const normalized =
+        typeof url === "string" && url.trim().startsWith("https://")
+          ? normalizeOrigin(url)
+          : null;
+      if (normalized && !collected.includes(normalized)) collected.push(normalized);
+    }
+  }
+  const ordered = [
+    DEFAULT_PANEL_ORIGIN,
+    ...collected.filter((origin) => origin !== DEFAULT_PANEL_ORIGIN),
+  ];
+  if (!ordered.includes(FALLBACK_PANEL_ORIGIN)) ordered.push(FALLBACK_PANEL_ORIGIN);
+  return ordered;
+}
 const PANEL_ORIGIN_CREDENTIAL_KEY = "wecode:zgate:origin";
 /** 登录 refresh cookie（New API: new_api_refresh=<uuid>），持久化以便重启自动恢复 */
 const REFRESH_COOKIE_KEY = "wecode:newapi:refresh";
@@ -159,15 +191,43 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
   let currentSession: SessionState | null = null;
   let inflightRefresh: Promise<boolean> | null = null;
 
-  async function resolveOrigin(): Promise<string> {
+  // 线路轮换状态（服务单例闭包）：名单受网站调节，成功线路粘住，失败冷却 60 秒。
+  let lineList: string[] = [...WECODE_LINE_ORIGINS];
+  let stickyOrigin: string | null = null;
+  const lineCooldownUntil = new Map<string, number>();
+
+  function resetLineState(): void {
+    stickyOrigin = null;
+    lineCooldownUntil.clear();
+    lineList = [...WECODE_LINE_ORIGINS];
+  }
+
+  /** 自设其它域名（联调预发站）只走单条；内置线路走名单轮换。 */
+  async function resolveOriginList(): Promise<string[]> {
+    let configured: string | null = null;
     try {
-      const stored = await options.credentialService.load(PANEL_ORIGIN_CREDENTIAL_KEY);
-      const configured = normalizeOrigin(stored);
-      if (configured) return configured;
+      configured = normalizeOrigin(
+        await options.credentialService.load(PANEL_ORIGIN_CREDENTIAL_KEY),
+      );
     } catch (error) {
       log.warn(undefined, "读取网关地址失败，使用默认值", { error });
     }
-    return normalizeOrigin(fallbackOrigin) ?? DEFAULT_PANEL_ORIGIN;
+    const raw = configured ?? normalizeOrigin(fallbackOrigin) ?? DEFAULT_PANEL_ORIGIN;
+    return isWeCodeLineOrigin(raw) ? [...lineList] : [raw];
+  }
+
+  async function resolveOrigin(): Promise<string> {
+    const list = await resolveOriginList();
+    return stickyOrigin && list.includes(stickyOrigin) ? stickyOrigin : (list[0] as string);
+  }
+
+  function orderCandidates(origins: string[]): string[] {
+    const now = Date.now();
+    const usable = origins.filter((origin) => (lineCooldownUntil.get(origin) ?? 0) <= now);
+    const pool = usable.length > 0 ? usable : origins;
+    return stickyOrigin && pool.includes(stickyOrigin)
+      ? [stickyOrigin, ...pool.filter((origin) => origin !== stickyOrigin)]
+      : pool;
   }
 
   async function readCredential(key: string): Promise<string | null> {
@@ -204,28 +264,62 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
     headers?: Record<string, string>;
   }
 
-  /** 极薄的一层 HTTP：拼 origin、序列化 body、解析 JSON，不做鉴权决策。 */
+  /**
+   * 极薄的一层 HTTP：拼 origin、序列化 body、解析 JSON，不做鉴权决策。
+   * 线路轮换：throw 或 502/503/504/530 且有下一候选时冷却换线重发；
+   * /api/status 成功响应顺带刷新网站线路名单。
+   */
   async function rawRequest(
     path: string,
     init: RawInit = {},
   ): Promise<{ res: Response; payload: unknown }> {
-    const origin = await resolveOrigin();
+    const candidates = orderCandidates(await resolveOriginList());
     const headers: Record<string, string> = { "content-type": "application/json" };
     Object.assign(headers, init.headers ?? {});
-    const res = await options.apiClient.request(`${origin}${path}`, {
-      method: init.method ?? "GET",
-      headers,
-      timeoutMs: REQUEST_TIMEOUT_MS,
-      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-    });
-    const text = await res.text();
-    let payload: unknown = null;
-    try {
-      payload = text ? JSON.parse(text) : null;
-    } catch {
-      payload = null;
+    let lastResult: { res: Response; payload: unknown } | null = null;
+    let lastError: unknown = null;
+    for (let i = 0; i < candidates.length; i += 1) {
+      const origin = candidates[i] as string;
+      const hasNext = i < candidates.length - 1;
+      try {
+        const res = await options.apiClient.request(`${origin}${path}`, {
+          method: init.method ?? "GET",
+          headers,
+          timeoutMs: REQUEST_TIMEOUT_MS,
+          ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+        });
+        const text = await res.text();
+        let payload: unknown = null;
+        try {
+          payload = text ? JSON.parse(text) : null;
+        } catch {
+          payload = null;
+        }
+        if (hasNext && [502, 503, 504, 530].includes(res.status)) {
+          lineCooldownUntil.set(origin, Date.now() + LINE_COOLDOWN_MS);
+          if (stickyOrigin === origin) stickyOrigin = null;
+          lastResult = { res, payload };
+          continue;
+        }
+        // 只有明确成功才粘住：401/403 等业务错误不证明线路健康，
+        // 粘住会把后续请求钉在可能被中间盒拦截的线路上。
+        if (res.ok) {
+          stickyOrigin = origin;
+          lineCooldownUntil.delete(origin);
+        }
+        if (path === "/api/status") {
+          lineList = parseLineListFromStatus(payload);
+        }
+        return { res, payload };
+      } catch (error) {
+        lineCooldownUntil.set(origin, Date.now() + LINE_COOLDOWN_MS);
+        if (stickyOrigin === origin) stickyOrigin = null;
+        lastError = error;
+        if (!hasNext) break;
+      }
     }
-    return { res, payload };
+    if (lastResult) return lastResult;
+    throw lastError instanceof Error ? lastError : new Error(`rawRequest failed: ${path}`);
   }
 
   /**
@@ -484,19 +578,10 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
         return { ok: false, error: "尚未接入 WeCode（请先登录）" };
       }
       try {
-        const origin = await resolveOrigin();
-        const res = await options.apiClient.request(`${origin}/v1/models`, {
+        const { res, payload } = await rawRequest("/v1/models", {
           method: "GET",
           headers: { authorization: `Bearer ${apiKey}` },
-          timeoutMs: REQUEST_TIMEOUT_MS,
         });
-        const text = await res.text();
-        let payload: unknown = null;
-        try {
-          payload = text ? JSON.parse(text) : null;
-        } catch {
-          payload = null;
-        }
         if (!res.ok) {
           const error =
             res.status === 401
@@ -507,7 +592,7 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
         const data = asRecord(payload);
         const list = Array.isArray(data?.data) ? (data.data as unknown[]) : [];
         const models = list
-          .map((item) => {
+          .map((item): ZGateModelDescriptor | null => {
             const record = asRecord(item);
             const id = record && typeof record.id === "string" ? record.id.trim() : "";
             return id
@@ -528,7 +613,7 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
       if (!res.ok) return res;
       const items = Array.isArray(res.data?.items) ? res.data.items : [];
       const tokens = items
-        .map((item) => {
+        .map((item): ZGateApiToken | null => {
           const record = asRecord(item);
           const id = toNumber(record?.id);
           if (!record || !id) return null;
@@ -704,6 +789,7 @@ export function createZGateService(options: ZGateServiceOptions): IZGateService 
       if (!normalized) return { ok: false, error: "invalid-origin" };
       try {
         await saveCredential(PANEL_ORIGIN_CREDENTIAL_KEY, normalized);
+        resetLineState();
         // 换站后展示配置（quota_per_unit/币种）可能不同，强制下次重新读取。
         billingConfigCache = null;
       } catch (error) {
