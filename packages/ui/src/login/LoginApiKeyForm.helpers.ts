@@ -10,7 +10,7 @@ import { encodeCustomModelValue } from "@/lib/zcodeCustomModelValue.js";
 export type ApiKeyProviderChoice = "luonew" | "zai" | "bigmodel";
 
 export function resolveLoginApiKeyDefaultProvider(_locale: Locale): ApiKeyProviderChoice {
-  // WeCode: 默认连接自有网站 api.luonew.fun，用户填自己在网站拿的 API key。
+  // WeCode: 默认连接自有网站 icestream.cc.cd（失败自动轮换 api.luonew.fun 等线路），用户填自己在网站拿的 API key。
   return "luonew";
 }
 

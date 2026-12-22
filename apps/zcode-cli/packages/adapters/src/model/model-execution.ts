@@ -25,6 +25,7 @@ import { createOpenAIResponsesJsonCompatFetch } from "./openai-responses-json-co
 import { createModelOptionMapFetch, type RawRequestBodyCapture } from "./model-option-map-fetch.js";
 import { createNetworkProxyFetch } from "../network/proxy-fetch.js";
 import { createOfficialCodingPlanGatewayFetch } from "./official-coding-plan-gateway.js";
+import { createWeCodeEndpointRotationFetch } from "./wecode-endpoint-rotation.js";
 import { normalizeModelTlsFailure } from "./failure-tls.js";
 import { mergeModelRequestHeaders } from "./model-request-headers.js";
 
@@ -509,14 +510,17 @@ function createProviderProxyFetch(options: ProviderProxyFetchOptions): ProviderF
 }
 
 /**
- * 模型请求出口：官方 Coding Plan 端点经 ZCode 平台网关发送（做套餐权益校验等平台侧处理），
- * 其余 provider 直连；之后统一进入用户 HTTP 代理 fetch，httpProxy / noProxy 按实际发送地址判定。
- * 官方端点与网关端点的对应关系见 official-coding-plan-gateway.ts。
+ * 模型请求出口：WeCode 自有站点先做多 URL 轮换（默认 icestream，失败自动换
+ * api.luonew.fun 等线路，名单受网站 /api/status 调节）；官方 Coding Plan 端点
+ * 经 ZCode 平台网关发送；最后统一进入用户 HTTP 代理 fetch，httpProxy / noProxy
+ * 按实际发送地址判定。见 wecode-endpoint-rotation.ts 与 official-coding-plan-gateway.ts。
  */
 function createProviderTransportFetch(options: ProviderProxyFetchOptions): ProviderFetch {
-  return createOfficialCodingPlanGatewayFetch({
-    env: options.env,
-    fetch: createProviderProxyFetch(options),
+  return createWeCodeEndpointRotationFetch({
+    fetch: createOfficialCodingPlanGatewayFetch({
+      env: options.env,
+      fetch: createProviderProxyFetch(options),
+    }),
   });
 }
 
